@@ -1,63 +1,74 @@
 ---
 name: lock-task-scope
 description: >
-  Freezes a single feature request into an explicit Scope Lock (In / Out /
-  Forbidden / Acceptance). Use before exploration or implementation, when the
-  user wants scope control, to prevent scope creep, or runs /lock-task-scope.
+  Freezes a feature request into a Scope Lock (In/Out/Forbidden/Acceptance).
+  Pipeline step after before-screenshots and before explore-directions. Use when
+  scoping work, preventing creep, continuing the feature pipeline after
+  capture-app-screenshots, or /lock-task-scope.
 metadata:
   short-description: "Freeze In/Out scope"
 ---
 
 # Lock task scope
 
+## Pipeline position
+
+| | |
+|--|--|
+| **Step** | **2** |
+| **Shared map** | [../_shared/feature-work-pipeline.md](../_shared/feature-work-pipeline.md) |
+| **Previous** | [capture-app-screenshots](../capture-app-screenshots/SKILL.md) `phase=before` (UI) or entry for non-UI |
+| **Next** | [explore-directions](../explore-directions/SKILL.md) → auto-continue |
+
+### Chain control
+
+1. If UI work and no before-screenshots in session/`screenshots/`: **warn**, optionally run [capture-app-screenshots](../capture-app-screenshots/SKILL.md) first if user wants full pipeline; otherwise note residual risk and continue.
+2. On success with no blocking Open questions: **read and run** [explore-directions](../explore-directions/SKILL.md).
+3. If Open questions need the user: `action: wait_for_user` — do not explore yet.
+
 ## Role
 
-**Only** turn the user request into a written **Scope Lock**. Does not explore designs, edit code, capture screenshots, or open PRs.
+**Only** produce **Scope Lock**. No code, no design pick, no PR, no screenshots.
 
 ## When to use
 
-- Immediately after clarifying a feature/bug request (and after before-screenshots if UI work)
-- User says "scope this", "don't do extra work", or `/lock-task-scope`
-- Before `/explore-directions` or any implementation
+- Pipeline step 2; after before-capture; before any explore/implement
+- `/lock-task-scope`, "scope this", "don't do extra"
 
 ## When not to use
 
-- Implementation, multi-option design exploration, review, PR
+- Hand off: explore → [explore-directions](../explore-directions/SKILL.md); implement → need [confirm-work-plan](../confirm-work-plan/SKILL.md) first
 
 ## Preconditions
 
-- A user request (or linked issue text) exists
-- If UI change: prefer that before screenshots already exist; if missing, note residual risk but still lock scope if the user wants to proceed
+- User request (or issue text) exists
 
 ## Forbidden
 
-- Writing or modifying product code
-- Expanding scope "while we're here"
-- Choosing an implementation approach (that is `/explore-directions` + `/confirm-work-plan`)
+- Product code changes
+- Scope expansion "while here"
+- Choosing implementation (that is explore + confirm)
 
 ## Procedure
 
 ```text
 Scope Progress:
-- [ ] 1. Restate goal in one sentence
-- [ ] 2. List In scope (concrete deliverables)
-- [ ] 3. List Out of scope
-- [ ] 4. List Forbidden moves
-- [ ] 5. Acceptance criteria
-- [ ] 6. Touch budget (files/areas)
+- [ ] 1. Restate goal
+- [ ] 2. In scope
+- [ ] 3. Out of scope
+- [ ] 4. Forbidden
+- [ ] 5. Acceptance
+- [ ] 6. Touch budget
 - [ ] 7. UI regression set (if UI)
-- [ ] 8. Emit Scope Lock; stop for confirmation if ambiguous
+- [ ] 8. Emit Scope Lock + Pipeline footer
+- [ ] 9. Continue → explore-directions (if unblocked)
 ```
 
 ### Rules
 
-1. **Prefer smaller In scope.** Ambiguous items go to Out or to explicit questions.
-2. If critical ambiguity blocks acceptance criteria: **stop and ask** (do not invent product decisions).
-3. UI changes must include:
-   - Screens/components touched
-   - Adjacent surfaces that must not crash
-   - State matrix for UITests/screenshots (`empty`, `populated`, … as applicable)
-   - Overflow/clipping as acceptance risk
+1. Prefer smaller In scope; ambiguity → Out or questions.
+2. Critical product ambiguity → **stop and ask**.
+3. UI must list screens, adjacent surfaces, state matrix, overflow risk.
 
 ## Output template (required)
 
@@ -74,17 +85,16 @@ Scope Progress:
 
 ### Forbidden
 - Unrelated refactors
-- Dependency adds (unless listed in In)
 - …
 
 ### Acceptance
 - [ ] …
-- [ ] UITest smoke pass (if UI)
-- [ ] Screenshots after for listed screen-ids (if UI)
+- [ ] UITest smoke (if UI)
+- [ ] After screenshots for screen-ids (if UI)
 - [ ] No adjacent crash / obvious overflow (if UI)
 
 ### Touch budget
-- Expected areas/files: …
+- Expected: …
 - Do not touch: …
 
 ### UI regression set (if UI)
@@ -95,14 +105,22 @@ Scope Progress:
 
 ### Open questions
 - … (or "None")
+
+## Pipeline
+- step: 2 lock-task-scope
+- status: done|blocked
+- next: explore-directions | stop
+- action: continue|wait_for_user
 ```
 
 ## Done when
 
-- Scope Lock is written in the conversation (and optionally saved if the user asked)
-- No code changed
+- Scope Lock written; no code changed
 
-## Handoff
+## Handoff (must follow)
 
-→ `/explore-directions` with this Scope Lock as input  
-(If user skips exploration: still require `/confirm-work-plan` before coding.)
+| Condition | Action |
+|-----------|--------|
+| Open questions empty / non-blocking | **Read and run** [explore-directions](../explore-directions/SKILL.md) |
+| Blocking questions | Wait for user; then re-enter this skill or continue to explore |
+| User said skip explore | **Read and run** [confirm-work-plan](../confirm-work-plan/SKILL.md) with skip noted |

@@ -1,9 +1,10 @@
 ---
 name: pr-with-screenshots
 description: >
-  Creates a GitHub pull request that summarizes the work and embeds before/after
-  screenshot evidence plus UITest notes. Use when opening a PR with UI evidence,
-  finishing the feature pipeline, or when the user runs /pr-with-screenshots.
+  Opens a GitHub PR with summary and before/after screenshot evidence plus UITest
+  notes. Final pipeline step after after-screenshots (UI) or post-change-review
+  (non-UI). Use when finishing the feature pipeline, PR with evidence, or
+  /pr-with-screenshots.
 compatibility: Requires gh CLI auth and push access.
 metadata:
   short-description: "PR + screenshot evidence"
@@ -11,78 +12,73 @@ metadata:
 
 # PR with screenshots
 
+## Pipeline position
+
+| | |
+|--|--|
+| **Step** | **8** (terminal) |
+| **Shared map** | [../_shared/feature-work-pipeline.md](../_shared/feature-work-pipeline.md) |
+| **Previous (UI)** | [capture-app-screenshots](../capture-app-screenshots/SKILL.md) `phase=after` |
+| **Previous (non-UI)** | [post-change-review](../post-change-review/SKILL.md) |
+| **Next** | none — pipeline complete |
+
+### Chain control
+
+1. Review GATE not PASS* → **read and run** [post-change-review](../post-change-review/SKILL.md) (or stop with reason).
+2. UI missing after (or before) shots → **read and run** [capture-app-screenshots](../capture-app-screenshots/SKILL.md) with the missing phase, then return here.
+3. On PR success: `next: stop` — do not start a new feature chain unless the user asks.
+
 ## Role
 
-**Only** publish a pull request with accurate summary and evidence. Does not implement features or re-litigate design. May push the feature branch if needed.
+**Only** create/update the PR with evidence. No feature implementation; no re-litigating design.
 
 ## When to use
 
-- Implementation done
-- `/post-change-review` GATE is PASS or PASS_WITH_WARNINGS
-- Before/after screenshots promoted for UI work (see Preconditions)
-- User asks to open a PR with shots or `/pr-with-screenshots`
+- Pipeline step 8; user wants PR with shots; `/pr-with-screenshots`
 
 ## When not to use
 
-- Review GATE is FAIL
-- Missing after screenshots for UI changes (run capture first)
-- User only wanted a local summary
+- FAIL review; missing UI shots — go backward in chain
 
 ## Preconditions (stop if unmet)
 
-1. Clean intent: branch contains the work; not on a bare detached surprise state without explanation
-2. `post-change-review` passed (or user explicitly overrides—record override)
-3. **If UI changed:**
-   - `screenshots/*_before_*.png` exist for the scoped screen-ids
-   - `screenshots/*_after_*.png` exist for the same screen-ids
-   - `screenshots/manifest.md` mentions both phases
-4. `gh` works against `origin`
+1. Branch has the work
+2. [post-change-review](../post-change-review/SKILL.md) PASS or PASS_WITH_WARNINGS (or recorded override)
+3. **If UI:** matching `screenshots/*_before_*` and `*_after_*` + manifest entries
+4. `gh` auth to `origin`
 
 ## Forbidden
 
-- Force-push to `main`/`master`
-- Force-push unless user explicitly requested
+- Force-push to default branch; force-push without explicit ask
 - Committing secrets
-- Implementing new features inside the PR skill
-- Skipping screenshots on UI PRs
+- New feature work inside this skill
+- UI PR without screenshots
 
 ## Procedure
 
 ```text
 PR Progress:
-- [ ] 1. Verify review gate + screenshots
-- [ ] 2. Branch name + push
-- [ ] 3. Diff summary vs base
-- [ ] 4. Draft PR body from template
+- [ ] 1. Verify review gate + screenshots (or jump back)
+- [ ] 2. Push branch
+- [ ] 3. Diff summary
+- [ ] 4. Body from references/pr-body-template.md
 - [ ] 5. gh pr create
-- [ ] 6. Return PR URL
+- [ ] 6. Pipeline footer (complete)
 ```
 
 ### Git safety
 
-Follow repo commit rules:
+- status / diff / log before commit; no git config changes; no force to main
 
-- Status, diff, log before commit
-- User-requested commit only when needed for push
-- Never update git config
-- No force-push to default branch
-
-### Push + create
+### Create
 
 ```powershell
 git status -sb
 git push -u origin HEAD
 gh pr create --title "<title>" --body "<body>"
-# or --fill only if body already prepared carefully
 ```
 
-Use HEREDOC/here-string equivalent for body; include screenshot markdown paths that render on GitHub (files must be in the branch).
-
-If screenshots are large binary files: ensure they are committed on the branch **or** linked via artifact URLs from Actions. Prefer committed promoted PNGs under `screenshots/` for PR rendering.
-
-## PR body
-
-Use [references/pr-body-template.md](references/pr-body-template.md). Fill every section; use `N/A` only when truly not applicable.
+Prefer committed files under `screenshots/` so GitHub renders images. Body template: [references/pr-body-template.md](references/pr-body-template.md).
 
 ## Output (required)
 
@@ -93,14 +89,22 @@ Use [references/pr-body-template.md](references/pr-body-template.md). Fill every
 - head: …
 - screenshots_included: yes|no
 - review_gate: …
+
+## Pipeline
+- step: 8 pr-with-screenshots
+- status: done|blocked|failed
+- next: stop
+- action: continue|wait_for_user|fix_then_retry
 ```
 
 ## Done when
 
-- `gh pr create` succeeded (or existing PR updated if user asked to update)
-- PR body includes scope, plan summary, shots, UITest notes, test plan
+- PR created/updated with scope, plan, shots, UITest notes, test plan
 
-## Handoff
+## Handoff (must follow)
 
-- Pipeline complete
-- Optional: request human review; monitor CI on the PR
+| Result | Action |
+|--------|--------|
+| success | Pipeline **complete** — summarize URL; optional human review |
+| missing after shots | [capture-app-screenshots](../capture-app-screenshots/SKILL.md) `phase=after` |
+| review not passed | [post-change-review](../post-change-review/SKILL.md) |

@@ -1,58 +1,73 @@
 ---
 name: post-change-review
 description: >
-  Reviews implemented changes for scope drift, security issues, UI adjacent
-  crash risk, and overflow/layout problems using diff analysis plus UITest/CI
-  signals. Use after implementation, before after-screenshots/PR, for security
-  or UI crash review, or when the user runs /post-change-review.
+  Reviews the diff for scope drift, security, UI adjacent crash, and overflow
+  using code analysis and UITest/CI signals. Pipeline step after implement and
+  before after-screenshots/PR. Use after coding, before PR, continuing the
+  feature pipeline, or /post-change-review.
 metadata:
   short-description: "Scope, security, UI crash/overflow"
 ---
 
 # Post-change review
 
+## Pipeline position
+
+| | |
+|--|--|
+| **Step** | **6** |
+| **Shared map** | [../_shared/feature-work-pipeline.md](../_shared/feature-work-pipeline.md) |
+| **Previous** | Implement (after [confirm-work-plan](../confirm-work-plan/SKILL.md) OPEN) |
+| **Next (UI)** | [capture-app-screenshots](../capture-app-screenshots/SKILL.md) `phase=after` → then PR |
+| **Next (non-UI)** | [pr-with-screenshots](../pr-with-screenshots/SKILL.md) (shots N/A) |
+
+### Chain control
+
+1. No meaningful diff → stop; if no Confirmed Plan, still review vs user request (reduced confidence).
+2. GATE **FAIL** → fix code (implement), then **re-run this skill** (do not capture after / PR).
+3. GATE **PASS** or **PASS_WITH_WARNINGS**:
+   - UI: **read and run** [capture-app-screenshots](../capture-app-screenshots/SKILL.md) with `phase=after`
+   - non-UI: **read and run** [pr-with-screenshots](../pr-with-screenshots/SKILL.md)
+4. Do not open PR from this skill.
+
 ## Role
 
-**Only** review the current change set and produce a pass/fail gate report. Does not implement features, take screenshots, or open PRs. May suggest minimal fixes; applying fixes is a separate implementation turn unless the user asks to fix now.
+**Only** review + GATE report. Optional fix suggestions; apply fixes only if user wants now, then re-GATE.
 
 ## When to use
 
-- Implementation against a Confirmed Plan is done (or user asks for a review)
-- Before `/capture-app-screenshots` with `phase=after`
-- Before `/pr-with-screenshots`
-- User asks for security / crash / overflow review or `/post-change-review`
+- Pipeline step 6; after implement; before after-shots/PR; `/post-change-review`
 
 ## When not to use
 
-- No code changes to review
-- Pure screenshot or scope-lock tasks
+- No changes; pure capture/scope tasks
 
 ## Preconditions
 
-- Git diff available (`git diff`, staged, and/or commits on branch vs base)
-- Scope Lock and/or Confirmed Plan available when this work used the pipeline; if missing, review against the user request only and note reduced confidence
+- Diff vs base available
+- Prefer Scope Lock + Confirmed Plan in chat
 
 ## Forbidden
 
 - Opening PRs
-- Large refactors under the guise of review
-- Claiming CI green without checking runs/logs when UI was changed
-- Skipping the UI adjacent section when UI files changed
+- Large unrelated refactors
+- Claiming CI green without evidence when UI changed
+- Skipping UI adjacent section when UI files changed
 
 ## Procedure
 
 ```text
 Review Progress:
-- [ ] 1. Collect diff vs base branch
-- [ ] 2. Scope axis
-- [ ] 3. Security axis
-- [ ] 4. UI adjacent crash + overflow (if UI)
-- [ ] 5. CI/UITest signals (if UI or tests changed)
-- [ ] 6. Optional: point to /check-work or /code-review (do not merge their roles)
-- [ ] 7. Emit report + GATE
+- [ ] 1. Collect diff
+- [ ] 2. Scope
+- [ ] 3. Security
+- [ ] 4. UI adjacent (if UI) — references/ui-adjacent-checklist.md
+- [ ] 5. CI/UITest signals
+- [ ] 6. Emit report + GATE + Pipeline
+- [ ] 7. Continue next skill if PASS*
 ```
 
-### 1. Collect diff
+### Diff commands
 
 ```powershell
 git status -sb
@@ -62,53 +77,19 @@ git log --oneline origin/main..HEAD
 git diff origin/main...HEAD
 ```
 
-(Adjust base if default branch differs.)
+### Axes (summary)
 
-### 2. Scope axis
+- **Scope:** Out/Forbidden in diff → blocker
+- **Security:** secrets, PII logs, ATS, over-broad permissions → blocker if real
+- **UI:** fan-out, state matrix, crash/overflow — [references/ui-adjacent-checklist.md](references/ui-adjacent-checklist.md)
+- **CI:** `gh run list` (no local xcodebuild); failed smoke on head → blocker
 
-- Every changed file maps to Confirmed Plan / In scope?
-- Forbidden/Out items introduced? → **blocker**
+### Role boundaries
 
-### 3. Security axis
-
-Check for:
-
-- Secrets, API keys, certificates, `.p8` / passwords in diff
-- Logging of PII/tokens
-- Insecure URL loads / ATS exceptions without justification
-- Over-broad permissions or keychain misuse
-
-Any confirmed secret in repo → **blocker**
-
-### 4. UI adjacent crash + overflow (required if UI)
-
-Read [references/ui-adjacent-checklist.md](references/ui-adjacent-checklist.md) and complete it.
-
-Minimum:
-
-- Fan-out: shared components, navigation entry points, parent/child screens
-- State matrix: empty / loading / error / populated as applicable
-- Force unwraps, unsafe casts, unstable `ForEach` ids, index-after-delete
-- Overflow: clipping, non-hittable primary actions, frame issues in changed views
-- UITest coverage still matches new behavior?
-
-### 5. CI / UITest
-
-On Windows, do not run xcodebuild. Use:
-
-```powershell
-gh run list --workflow=ui-screenshots.yml --limit 5
-# or latest PR checks when applicable
-```
-
-If UI changed and no recent smoke/screenshot run exists: **warn** (recommend after-capture with `run_smoke=true`). Failed smoke on the implementation commit → **blocker**.
-
-### 6. Role boundaries
-
-| Concern | This skill | Other |
-|---------|------------|--------|
-| Security / scope / UI crash-overflow | **yes** | |
-| Full build-test verification loop | no | `/check-work` |
+| Concern | Here | Elsewhere |
+|---------|------|-----------|
+| Security / scope / UI crash-overflow | yes | |
+| Full verify loop | no | `/check-work` |
 | Maintainability deep dive | no | `/code-review` |
 
 ## Output template (required)
@@ -141,17 +122,22 @@ If UI changed and no recent smoke/screenshot run exists: **warn** (recommend aft
 - status: PASS | PASS_WITH_WARNINGS | FAIL
 - blockers: …
 - warnings: …
-- allowed next: capture-after | fix-then-rereview | pr (only if PASS*)
+
+## Pipeline
+- step: 6 post-change-review
+- status: done|failed
+- next: capture-app-screenshots | pr-with-screenshots | implement | stop
+- action: continue|fix_then_retry|wait_for_user
 ```
 
 ## Done when
 
 - Report + GATE emitted
-- No unrelated code changes made by the review itself
 
-## Handoff
+## Handoff (must follow)
 
-| GATE | Next |
-|------|------|
-| FAIL | Fix implementation; re-run this skill |
-| PASS / PASS_WITH_WARNINGS | `/capture-app-screenshots` phase=after (if UI), then `/pr-with-screenshots` |
+| GATE | Action |
+|------|--------|
+| FAIL | Fix → re-run **this** skill |
+| PASS* + UI | **Read and run** [capture-app-screenshots](../capture-app-screenshots/SKILL.md) `phase=after` |
+| PASS* + non-UI | **Read and run** [pr-with-screenshots](../pr-with-screenshots/SKILL.md) |

@@ -3,8 +3,9 @@ name: capture-app-screenshots
 description: >
   Captures iOS app UI screenshots via GitHub Actions Fastlane UITests, downloads
   the artifact on Windows, and promotes PNGs into screenshots/ with naming rules.
-  Use when taking before/after screenshots, UI evidence for a PR, running the
-  screenshot pipeline, or when the user runs /capture-app-screenshots.
+  Pipeline step for before (start of feature flow) and after (before PR). Use when
+  taking before/after screenshots, UI evidence, screenshot pipeline, continuing
+  from post-change-review into after-shots, or /capture-app-screenshots.
 compatibility: Requires gh CLI auth, git remote access, Windows host OK (no local Xcode).
 metadata:
   short-description: "CI screenshots → screenshots/"
@@ -12,39 +13,56 @@ metadata:
 
 # Capture app screenshots
 
+## Pipeline position
+
+| | |
+|--|--|
+| **Steps** | **1** (`phase=before`) and **7** (`phase=after`) |
+| **Shared map** | [../_shared/feature-work-pipeline.md](../_shared/feature-work-pipeline.md) |
+| **Previous (before)** | none — common entry for UI work |
+| **Next (before)** | [lock-task-scope](../lock-task-scope/SKILL.md) → auto-continue |
+| **Previous (after)** | [post-change-review](../post-change-review/SKILL.md) (GATE PASS*) |
+| **Next (after)** | [pr-with-screenshots](../pr-with-screenshots/SKILL.md) → auto-continue |
+
+### Chain control
+
+After **Done when** succeeds:
+
+1. Emit required output + `## Pipeline` footer.
+2. **Read the next skill's SKILL.md** and execute it in the same turn unless the user said to stop.
+3. If `phase` is ambiguous: UI start of work → `before`; after review/implement → `after`.
+
+If post-change-review has not passed and user asked for after-shots: **stop**, point to [post-change-review](../post-change-review/SKILL.md).
+
 ## Role
 
-**Only** obtain UI screenshots and store them under `screenshots/` with the project naming rules. Does not implement features, review code, or open PRs.
+**Only** obtain UI screenshots and store them under `screenshots/`. Does not implement, review, or open PRs.
 
 ## When to use
 
-- `phase=before` at the start of a UI-related change
-- `phase=after` after implementation + review, before PR
-- User asks for screenshot evidence, before/after captures, or `/capture-app-screenshots`
+- Pipeline step 1 or 7
+- User asks for screenshot evidence or `/capture-app-screenshots`
 
 ## When not to use
 
-- Code changes, scope locking, design exploration, security review, PR creation
-- Local `xcodebuild` / Simulator (not available on Windows agent hosts)
+- Scope / explore / confirm / review / PR (hand off to those skills)
+- Local `xcodebuild` / Simulator on Windows
 
 ## Preconditions (stop if missing)
 
-1. Repo root is `anyapp-initial` (or this skill's project) with:
-   - `.github/workflows/ui-screenshots.yml`
-   - `fastlane/Fastfile` lanes `ui_screenshots` / `ui_smoke`
-   - `scripts/promote-screenshots.ps1`
-2. `gh` authenticated to the remote that will run Actions
-3. Current work is pushed far enough that CI can check out the intended commit  
-   (if unpushed local-only changes must appear in shots: commit + push first, or stop and ask)
+1. Infra present: `.github/workflows/ui-screenshots.yml`, `fastlane/Fastfile`, `scripts/promote-screenshots.ps1`
+2. `gh` authenticated
+3. Intended commit on remote (push first if shots must include local commits)
+4. **`phase=after` only:** [post-change-review](../post-change-review/SKILL.md) GATE is PASS or PASS_WITH_WARNINGS (or user override recorded)
 
-If Fastlane/UITest infra is missing: **stop**. Say infrastructure must be added first; do not invent a local Xcode path.
+Missing infra: **stop** — do not invent local Xcode.
 
 ## Forbidden
 
-- Running `xcodebuild`, `xcrun simctl`, or assuming a local Mac
-- Editing app feature code "while capturing"
-- Creating a PR or changing git history beyond what's needed to run CI
-- Inventing screenshot files (placeholders without a real CI run) unless the user explicitly allows a dry-run note
+- `xcodebuild` / `simctl` / local Mac assumptions
+- Feature code edits while capturing
+- PR creation
+- Fake screenshot files without CI (unless user allows dry-run note)
 
 ## Inputs
 
@@ -52,88 +70,37 @@ If Fastlane/UITest infra is missing: **stop**. Say infrastructure must be added 
 |-------|----------|--------|
 | `phase` | yes | `before` \| `after` \| `raw` |
 | `device` | no | default `iPhone 16` |
-| `run_smoke` | no | default `true` for UI-sensitive work |
-| `ref` | no | branch/SHA CI should use (default: current remote branch) |
+| `run_smoke` | no | default `true` for UI work |
 
 ## Procedure
 
-Copy and track:
-
 ```text
 Capture Progress:
-- [ ] 1. Resolve phase + target ref
-- [ ] 2. Ensure ref is on remote
+- [ ] 1. Resolve phase + ref (+ chain position)
+- [ ] 2. Ensure ref on remote
 - [ ] 3. workflow_dispatch ui-screenshots
-- [ ] 4. Wait for run success (or report failure with logs)
-- [ ] 5. Download artifact app-screenshots
+- [ ] 4. Wait for run (or fail with logs)
+- [ ] 5. Download app-screenshots
 - [ ] 6. promote-screenshots.ps1
 - [ ] 7. Verify screenshots/ + manifest.md
-- [ ] 8. Report paths + handoff
+- [ ] 8. Output + Pipeline footer + continue next skill
 ```
 
-### 1. Resolve phase and ref
-
-- Ask only if `phase` is ambiguous.
-- Prefer the branch that contains the code state being documented.
-
-### 2. Ensure remote has the commit
+### Commands
 
 ```powershell
 git status -sb
-git log -1 --oneline
-# If shots must include local commits: commit (user rules) then:
-git push -u origin HEAD
-```
-
-Do not force-push.
-
-### 3. Trigger CI
-
-```powershell
+git push -u origin HEAD   # if needed; no force-push
 gh workflow run ui-screenshots.yml -f phase=<PHASE> -f run_smoke=true -f device="iPhone 16"
-```
-
-### 4. Wait for completion
-
-```powershell
 gh run list --workflow=ui-screenshots.yml --limit 5
 gh run watch <RUN_ID>
-```
-
-On failure: download `fastlane-test-output` if present, summarize the error, **stop** (do not promote partial junk as success).
-
-### 5. Download artifact
-
-```powershell
 gh run download <RUN_ID> -n app-screenshots -D .tmp-shots
-```
-
-Expect raw names like `home_empty.png`, `home_populated.png`, plus optional `ci-manifest.yml`.
-
-### 6. Promote into `screenshots/`
-
-```powershell
 .\scripts\promote-screenshots.ps1 -SourceDir .tmp-shots -Phase <PHASE>
 ```
 
-Naming rule (also in `screenshots/manifest.md`):
+Naming: `{yyyyMMdd-HHmm}_{phase}_{screen-id}_{state}.png` — see `screenshots/manifest.md`.
 
-```text
-{yyyyMMdd-HHmm}_{phase}_{screen-id}_{state}.png
-```
-
-### 7. Verify
-
-- At least one new `screenshots/*_{phase}_*.png`
-- `screenshots/manifest.md` gained an entry for this run
-- List final paths in the response
-
-### 8. Handoff
-
-| phase | Next |
-|-------|------|
-| `before` | `/lock-task-scope` (then explore → confirm → implement) |
-| `after` | `/pr-with-screenshots` (only if `/post-change-review` passed) |
+More commands: [references/commands.md](references/commands.md).
 
 ## Output (required)
 
@@ -144,18 +111,33 @@ Naming rule (also in `screenshots/manifest.md`):
 - run_url: …
 - promoted:
   - screenshots/….png
-- manifest: screenshots/manifest.md (section …)
+- manifest: screenshots/manifest.md
 - smoke: pass|fail|skipped
+
+## Pipeline
+- step: 1|7 capture-app-screenshots
+- status: done|failed|blocked
+- next: lock-task-scope | pr-with-screenshots | stop
+- action: continue|wait_for_user|fix_then_retry
 ```
 
 ## Done when
 
-- CI finished (or hard-failed with report)
-- On success: promoted files exist and match naming rules
-- No feature code was modified by this skill
+- CI finished or hard-failed with report
+- On success: promoted files + naming rules OK
+- No feature code modified
+
+## Handoff (must follow)
+
+| Result | Action |
+|--------|--------|
+| success + `before` | **Read and run** [lock-task-scope](../lock-task-scope/SKILL.md) |
+| success + `after` | **Read and run** [pr-with-screenshots](../pr-with-screenshots/SKILL.md) |
+| failed | `action: fix_then_retry` — do not advance |
 
 ## References
 
-- Project flow: [docs/ui-test-screenshots.md](../../../docs/ui-test-screenshots.md)
-- Naming: [screenshots/manifest.md](../../../screenshots/manifest.md)
-- Command cheat sheet: [references/commands.md](references/commands.md)
+- [docs/ui-test-screenshots.md](../../../docs/ui-test-screenshots.md)
+- [screenshots/manifest.md](../../../screenshots/manifest.md)
+- [references/commands.md](references/commands.md)
+- [../_shared/feature-work-pipeline.md](../_shared/feature-work-pipeline.md)

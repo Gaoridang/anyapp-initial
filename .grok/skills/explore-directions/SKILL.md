@@ -1,82 +1,77 @@
 ---
 name: explore-directions
 description: >
-  Explores multiple implementation directions with read-only subagents and
-  compares tradeoffs without editing code. Use after Scope Lock, when choosing
-  an approach, for design options, or when the user runs /explore-directions.
+  Explores 2–3 implementation directions with read-only subagents; no code edits.
+  Pipeline step after lock-task-scope and before confirm-work-plan. Use after Scope
+  Lock, for design options, continuing the feature pipeline, or /explore-directions.
 metadata:
   short-description: "Read-only option exploration"
 ---
 
 # Explore directions
 
+## Pipeline position
+
+| | |
+|--|--|
+| **Step** | **3** |
+| **Shared map** | [../_shared/feature-work-pipeline.md](../_shared/feature-work-pipeline.md) |
+| **Previous** | [lock-task-scope](../lock-task-scope/SKILL.md) — requires `## Scope Lock` |
+| **Next** | [confirm-work-plan](../confirm-work-plan/SKILL.md) → auto-continue |
+
+### Chain control
+
+1. No Scope Lock in conversation → **do not invent scope**. **Read and run** [lock-task-scope](../lock-task-scope/SKILL.md) first, then return here.
+2. On success: **read and run** [confirm-work-plan](../confirm-work-plan/SKILL.md) unless user asked only for options.
+3. Never implement from this skill.
+
 ## Role
 
-**Only** produce 2–3 implementation options inside the Scope Lock. Does not freeze the plan, write product code, or capture screenshots.
+**Only** compare options inside Scope Lock. No plan freeze, no product code, no screenshots.
 
 ## When to use
 
-- Scope Lock exists (from `/lock-task-scope`)
-- User wants options, tradeoffs, or `/explore-directions`
+- Pipeline step 3; user wants tradeoffs; `/explore-directions`
 
 ## When not to use
 
-- Scope is still vague → send back to `/lock-task-scope`
-- Plan already confirmed and user only wants implementation
-- Security/PR/screenshot tasks
+- Vague request → [lock-task-scope](../lock-task-scope/SKILL.md)
+- Coding → only after [confirm-work-plan](../confirm-work-plan/SKILL.md) OPEN
 
 ## Preconditions
 
-- A **Scope Lock** is available in the conversation
-- If missing: run or request `/lock-task-scope` first and **stop**
+- `## Scope Lock` present (from previous skill or chat)
 
 ## Forbidden
 
-- Editing, creating, or deleting project source files
-- Committing, pushing, or opening PRs
-- "Just implementing the obvious one" mid-exploration
-- Expanding beyond Scope Lock In-scope items
+- Edit/delete source; commit; push; PR
+- Implementing the "obvious" option mid-explore
+- Leaving Scope Lock
 
 ## Procedure
 
 ```text
 Explore Progress:
-- [ ] 1. Load Scope Lock; reject out-of-scope ideas
-- [ ] 2. Spawn 2–3 read-only explorers (parallel when possible)
-- [ ] 3. Score options (fit, risk, touch size, UI crash/overflow)
-- [ ] 4. Emit comparison table + provisional recommendation
-- [ ] 5. Stop (no implementation)
+- [ ] 1. Load Scope Lock
+- [ ] 2. 2–3 read-only explorers (parallel if possible)
+- [ ] 3. Score options
+- [ ] 4. Emit comparison + provisional recommendation
+- [ ] 5. Pipeline footer → confirm-work-plan
 ```
 
-### Explorer setup
-
-Use subagents with **read-only** capability when available (`explore` / read-only mode).
-
-Suggested angles (adapt to task; keep ≤3):
+### Explorers (≤3)
 
 | Agent | Angle |
 |-------|--------|
-| A | Minimal diff / smallest touch budget |
-| B | Clarity & maintainability within scope |
-| C | Platform-idiomatic SwiftUI / testability (if UI) |
+| A | Minimal diff |
+| B | Clarity within scope |
+| C | SwiftUI/testability (if UI) |
 
-Each agent must return:
+Each returns: summary, files, risks, UITest/shot impact, effort S/M/L, scope fit.
 
-- Approach summary (5–10 lines)
-- Files likely touched
-- Risks (crash, overflow, data, scope creep)
-- UITest / screenshot impact (if UI)
-- Effort: S / M / L
-- Scope fit: full | partial | violates
+### Scoring
 
-### Scoring (main agent)
-
-Prefer options that:
-
-1. Stay inside Scope Lock
-2. Minimize adjacent crash surface
-3. Keep UITest/screenshot updates proportional
-4. Avoid new dependencies unless In scope
+Prefer: in-scope → low crash surface → proportional tests/shots → no new deps unless In scope.
 
 ## Output template (required)
 
@@ -89,7 +84,6 @@ Prefer options that:
 |--------|---------|-------|---------|-------------|--------|-----------|
 | A | … | … | … | … | S/M/L | full/partial |
 | B | … | … | … | … | S/M/L | … |
-| C | … | … | … | … | S/M/L | … |
 
 ### Provisional recommendation
 - Option: …
@@ -98,14 +92,22 @@ Prefer options that:
 
 ### Rejected / deferred
 - …
+
+## Pipeline
+- step: 3 explore-directions
+- status: done|blocked
+- next: confirm-work-plan | lock-task-scope | stop
+- action: continue|wait_for_user
 ```
 
 ## Done when
 
-- Comparison table + provisional recommendation exist
-- **Zero** product code changes from this skill
+- Table + provisional recommendation; **zero** product code changes
 
-## Handoff
+## Handoff (must follow)
 
-→ `/confirm-work-plan` (orchestrator freezes one option)  
-Do not start coding until Confirmed Plan exists.
+| Condition | Action |
+|-----------|--------|
+| Success | **Read and run** [confirm-work-plan](../confirm-work-plan/SKILL.md) |
+| Missing Scope Lock | **Read and run** [lock-task-scope](../lock-task-scope/SKILL.md) |
+| User: options only | `next: stop` |
