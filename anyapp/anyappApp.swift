@@ -26,7 +26,7 @@ struct anyappApp: App {
     /// Launch arguments (set by UITests):
     /// - `-ui-testing` — in-memory store; enables deterministic UI runs
     /// - `-ui-state-empty` — no seed items (default under `-ui-testing`)
-    /// - `-ui-state-populated` — seed sample items
+    /// - `-ui-state-populated` — seed sample todos
     private static func makeModelContainer() -> ModelContainer {
         let args = ProcessInfo.processInfo.arguments
         let uiTesting = args.contains("-ui-testing")
@@ -41,10 +41,20 @@ struct anyappApp: App {
 
             if uiTesting, args.contains("-ui-state-populated") {
                 let context = ModelContext(container)
-                let base = Date(timeIntervalSince1970: 1_700_000_000)
-                for index in 0..<5 {
+                let samples = [
+                    "장보기",
+                    "운동하기",
+                    "이메일 확인",
+                    "책 읽기",
+                    "물 마시기"
+                ]
+                for (index, title) in samples.enumerated() {
                     context.insert(
-                        Item(timestamp: base.addingTimeInterval(TimeInterval(index) * 3_600))
+                        Item(
+                            title: title,
+                            isDone: index == 0,
+                            createdAt: Date().addingTimeInterval(TimeInterval(-index * 60))
+                        )
                     )
                 }
                 try context.save()

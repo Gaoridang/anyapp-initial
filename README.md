@@ -1,6 +1,12 @@
 # anyapp-initial
 
-Bare SwiftUI + SwiftData iOS app with **UITest smoke**, **screenshot capture**, and **GitHub Actions** automation.
+Simple SwiftUI + SwiftData **Todo** app with **UITest smoke**, **screenshot capture**, and **GitHub Actions** automation.
+
+### App features
+
+- 할 일 추가 (텍스트 입력 + `+`)
+- 완료 토글 (원형 체크)
+- 스와이프/편집으로 삭제
 
 > **Windows note:** There is no local Xcode/`xcodebuild` path. UI tests and screenshots run on **macOS CI** via Fastlane.
 

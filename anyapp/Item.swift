@@ -2,7 +2,7 @@
 //  Item.swift
 //  anyapp
 //
-//  Created by ijaejun on 6/25/26.
+//  Simple todo model.
 //
 
 import Foundation
@@ -10,9 +10,13 @@ import SwiftData
 
 @Model
 final class Item {
-    var timestamp: Date
-    
-    init(timestamp: Date) {
-        self.timestamp = timestamp
+    var title: String
+    var isDone: Bool
+    var createdAt: Date
+
+    init(title: String, isDone: Bool = false, createdAt: Date = .now) {
+        self.title = title
+        self.isDone = isDone
+        self.createdAt = createdAt
     }
 }

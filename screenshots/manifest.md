@@ -31,3 +31,17 @@ gh run download <RUN_ID> -n app-screenshots -D .tmp-shots
 ## Entries
 
 _(New entries are appended by `scripts/promote-screenshots.ps1`.)_
+## 20260804-1711 (before)
+
+- phase: `before`
+- timestamp: `20260804-1711`
+- git_sha: `9dd1ed6946fa00cb579d4e21cd717e2bbb4e7b23`
+- device: `iPhone 16`
+- ci_run_url: https://github.com/Gaoridang/anyapp-initial/actions/runs/30887594632
+- source_dir: `C:\Users\USER\Desktop\test\anyapp-initial\.tmp-shots`
+
+| raw | promoted | screen_id | state |
+|-----|----------|-----------|-------|
+| `home_empty.png` | `20260804-1711_before_home_empty.png` | home | empty |
+| `home_populated.png` | `20260804-1711_before_home_populated.png` | home | populated |
+

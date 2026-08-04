@@ -2,7 +2,7 @@
 //  SmokeUITests.swift
 //  anyappUITests
 //
-//  Interaction smoke (separate CI job). Non-blocking for screenshot pipeline.
+//  Interaction smoke for the simple todo app.
 //
 
 import XCTest
@@ -24,12 +24,19 @@ final class SmokeUITests: XCTestCase {
         app.launchForUITest(state: .empty)
         XCTAssertEqual(app.state, .runningForeground)
 
+        let input = firstExisting(
+            app.textFields["home.input"],
+            app.textFields["할 일 입력"],
+            timeout: 25
+        )
+        XCTAssertTrue(input.exists, "Todo input not found")
+        input.tap()
+        input.typeText("테스트 할 일")
+
         let add = firstExisting(
             app.buttons["home.addButton"],
-            app.navigationBars.buttons["Add Item"],
             app.buttons["Add Item"],
-            app.descendants(matching: .any)["home.addButton"],
-            timeout: 25
+            timeout: 10
         )
         XCTAssertTrue(add.exists, "Add control not found")
         add.tap()
@@ -45,9 +52,12 @@ final class SmokeUITests: XCTestCase {
 
         let row = app.descendants(matching: .any).matching(identifier: "home.row").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 25), "Seeded rows missing")
-        row.tap()
-        // Detail or placeholder is enough — do not require specific layout.
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+
+        // Toggle first row if the toggle control is available.
+        let toggle = app.descendants(matching: .any).matching(identifier: "home.toggle").firstMatch
+        if toggle.waitForExistence(timeout: 5) {
+            toggle.tap()
+        }
     }
 
     private func firstExisting(_ elements: XCUIElement..., timeout: TimeInterval) -> XCUIElement {
