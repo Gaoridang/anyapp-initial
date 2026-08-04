@@ -32,12 +32,17 @@ extension XCUIApplication {
 }
 
 enum ScreenshotCapture {
-    /// Directory provided by Fastlane/CI via TEST_RUNNER_UI_SCREENSHOT_DIR → UI_SCREENSHOT_DIR.
+    /// Output directory resolution order:
+    /// 1) UI_SCREENSHOT_DIR env (from TEST_RUNNER_UI_SCREENSHOT_DIR / shell)
+    /// 2) ScreenshotDir.path (injected by Fastlane before screenshot lane)
     static var outputDirectory: URL? {
-        guard let path = ProcessInfo.processInfo.environment["UI_SCREENSHOT_DIR"], !path.isEmpty else {
-            return nil
+        if let path = ProcessInfo.processInfo.environment["UI_SCREENSHOT_DIR"], !path.isEmpty {
+            return URL(fileURLWithPath: path, isDirectory: true)
         }
-        return URL(fileURLWithPath: path, isDirectory: true)
+        if let path = ScreenshotDir.path, !path.isEmpty {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return nil
     }
 
     /// Optional phase label from TEST_RUNNER_SCREENSHOT_PHASE (before|after).
@@ -75,6 +80,15 @@ extension XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
+        guard ScreenshotCapture.outputDirectory != nil else {
+            XCTFail(
+                "No screenshot output dir. Set UI_SCREENSHOT_DIR or ScreenshotDir.path (Fastlane ui_screenshots).",
+                file: file,
+                line: line
+            )
+            return
+        }
+
         let screenshot = app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = "\(screen.rawValue)_\(state.rawValue)"
@@ -82,7 +96,11 @@ extension XCTestCase {
         add(attachment)
 
         do {
-            _ = try ScreenshotCapture.writePNG(screenshot, screen: screen, state: state)
+            guard let url = try ScreenshotCapture.writePNG(screenshot, screen: screen, state: state) else {
+                XCTFail("writePNG returned nil for \(screen.rawValue)_\(state.rawValue)", file: file, line: line)
+                return
+            }
+            NSLog("Wrote screenshot \(url.path)")
         } catch {
             XCTFail("Failed to write screenshot \(screen.rawValue)_\(state.rawValue): \(error)", file: file, line: line)
         }
