@@ -2,8 +2,6 @@
 //  ContentView.swift
 //  anyapp
 //
-//  Created by ijaejun on 6/25/26.
-//
 
 import SwiftUI
 import SwiftData
@@ -18,25 +16,34 @@ struct ContentView: View {
                 ForEach(items) { item in
                     NavigationLink {
                         Text("Item at \(item.timestamp, format: Date.FormatStyle(date: .numeric, time: .standard))")
+                            .accessibilityIdentifier("home.detail")
                     } label: {
                         Text(item.timestamp, format: Date.FormatStyle(date: .numeric, time: .standard))
                     }
+                    .accessibilityIdentifier("home.row")
                 }
                 .onDelete(perform: deleteItems)
             }
+            .accessibilityIdentifier("home.list")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     EditButton()
+                        .accessibilityIdentifier("home.editButton")
                 }
                 ToolbarItem {
                     Button(action: addItem) {
                         Label("Add Item", systemImage: "plus")
                     }
+                    .accessibilityIdentifier("home.addButton")
                 }
             }
+            .navigationTitle("Items")
         } detail: {
             Text("Select an item")
+                .accessibilityIdentifier("home.detailPlaceholder")
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.root")
     }
 
     private func addItem() {

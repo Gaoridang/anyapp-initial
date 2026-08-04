@@ -1,0 +1,130 @@
+# UI screenshots + smoke via Fastlane UITests on macOS.
+# Windows agents: trigger with `gh workflow run`, then download the artifact.
+#
+#   gh workflow run ui-screenshots.yml -f phase=before
+#   gh run watch
+#   gh run download <id> -n app-screenshots -D .tmp-shots
+
+name: ui-screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: "Screenshot phase label (before | after | raw)"
+        required: true
+        default: "before"
+        type: choice
+        options:
+          - before
+          - after
+          - raw
+      device:
+        description: "Simulator device name for scan"
+        required: false
+        default: "iPhone 16"
+        type: string
+      run_smoke:
+        description: "Also run UI smoke tests"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: ui-screenshots-${{ github.ref }}-${{ inputs.phase }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    name: UITest screenshots (${{ inputs.phase }})
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          # Prefer newest installed Xcode; fall back to default on the image.
+          if [ -d /Applications/Xcode.app ]; then
+            sudo xcode-select -s /Applications/Xcode.app
+          fi
+          xcodebuild -version
+          xcrun simctl list devices available | head -n 80
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+
+      - name: Install gems
+        run: bundle install --jobs 4 --retry 3
+
+      - name: UI smoke
+        if: ${{ inputs.run_smoke }}
+        env:
+          SCAN_DEVICE: ${{ inputs.device }}
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+        run: bundle exec fastlane ui_smoke
+
+      - name: UI screenshots
+        env:
+          SCAN_DEVICE: ${{ inputs.device }}
+          SCREENSHOT_PHASE: ${{ inputs.phase }}
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+        run: bundle exec fastlane ui_screenshots
+
+      - name: Build manifest fragment
+        if: always()
+        shell: bash
+        env:
+          PHASE: ${{ inputs.phase }}
+          DEVICE: ${{ inputs.device }}
+        run: |
+          set -euo pipefail
+          RAW="screenshots-raw/${PHASE}"
+          OUT="artifact-staging"
+          mkdir -p "${OUT}"
+          if [ -d "${RAW}" ]; then
+            cp -R "${RAW}/." "${OUT}/"
+          fi
+
+          {
+            echo "phase: ${PHASE}"
+            echo "git_sha: ${GITHUB_SHA}"
+            echo "branch: ${GITHUB_REF_NAME}"
+            echo "device: ${DEVICE}"
+            echo "workflow: ${GITHUB_WORKFLOW}"
+            echo "run_id: ${GITHUB_RUN_ID}"
+            echo "run_url: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "lane: ui_screenshots"
+            echo "generated_at_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "files:"
+            if [ -d "${OUT}" ]; then
+              find "${OUT}" -maxdepth 1 -name '*.png' -printf '  - %f\n' | sort || \
+                find "${OUT}" -maxdepth 1 -name '*.png' | sort | sed 's|.*/|  - |'
+            fi
+          } > "${OUT}/ci-manifest.yml"
+
+          echo "Staged files:"
+          ls -la "${OUT}" || true
+
+      - name: Upload screenshot artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-screenshots
+          path: artifact-staging/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload Fastlane test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fastlane-test-output
+          path: fastlane/test_output/
+          if-no-files-found: warn
+          retention-days: 7

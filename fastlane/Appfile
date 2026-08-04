@@ -1,0 +1,3 @@
+# App Store / signing identity is not required for Simulator UITests.
+# Keep bundle id documented for future lanes.
+app_identifier("com.ijaejun.anyapp")

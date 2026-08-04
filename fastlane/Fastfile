@@ -1,0 +1,82 @@
+# frozen_string_literal: true
+
+# anyapp — UITest + screenshot lanes (Simulator only).
+# Designed to run on macOS CI (GitHub Actions). Not intended for Windows hosts.
+
+default_platform(:ios)
+
+platform :ios do
+  PROJECT = "anyapp.xcodeproj"
+  SCHEME = "anyapp"
+  UI_TEST_TARGET = "anyappUITests"
+
+  def scan_device
+    ENV.fetch("SCAN_DEVICE", "iPhone 16")
+  end
+
+  def ensure_dir(path)
+    require "fileutils"
+    FileUtils.mkdir_p(path)
+    path
+  end
+
+  desc "UI smoke: launch, basic navigation, overflow heuristics (no screenshots required)"
+  lane :ui_smoke do
+    ensure_dir("fastlane/test_output")
+
+    run_tests(
+      project: PROJECT,
+      scheme: SCHEME,
+      device: scan_device,
+      clean: true,
+      result_bundle: true,
+      output_directory: "fastlane/test_output/smoke",
+      only_testing: ["#{UI_TEST_TARGET}/SmokeUITests"]
+    )
+  end
+
+  desc "UI screenshots: run ScreenshotUITests and write PNGs under screenshots-raw/{phase}"
+  lane :ui_screenshots do
+    require "fileutils"
+
+    phase = ENV.fetch("SCREENSHOT_PHASE", "before")
+    unless %w[before after raw].include?(phase)
+      UI.user_error!("SCREENSHOT_PHASE must be before|after|raw (got: #{phase})")
+    end
+
+    raw_dir = File.expand_path("../screenshots-raw/#{phase}", __dir__)
+    FileUtils.rm_rf(raw_dir)
+    ensure_dir(raw_dir)
+
+    # TEST_RUNNER_* is injected into the XCTest process as env without the prefix.
+    # UI_SCREENSHOT_DIR → where PNG files are written by UITestSupport.
+    # SCREENSHOT_PHASE → optional metadata for tests.
+    xcargs = [
+      "TEST_RUNNER_UI_SCREENSHOT_DIR=#{raw_dir}",
+      "TEST_RUNNER_SCREENSHOT_PHASE=#{phase}"
+    ].join(" ")
+
+    run_tests(
+      project: PROJECT,
+      scheme: SCHEME,
+      device: scan_device,
+      clean: true,
+      result_bundle: true,
+      output_directory: "fastlane/test_output/screenshots",
+      only_testing: ["#{UI_TEST_TARGET}/ScreenshotUITests"],
+      xcargs: xcargs
+    )
+
+    pngs = Dir.glob(File.join(raw_dir, "*.png"))
+    UI.user_error!("No PNG screenshots written to #{raw_dir}") if pngs.empty?
+
+    UI.success("Wrote #{pngs.length} screenshot(s) to #{raw_dir}:")
+    pngs.each { |p| UI.message("  - #{File.basename(p)}") }
+  end
+
+  desc "Smoke + screenshots in one lane (CI convenience)"
+  lane :ui_verify do
+    ui_smoke
+    ui_screenshots
+  end
+end
