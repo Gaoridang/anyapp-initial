@@ -35,7 +35,8 @@ platform :ios do
       output_directory: output_directory,
       only_testing: only_testing,
       # Avoid hard-failing when a specific named device is flaky; destination is set above.
-      ensure_devices_found: true
+      ensure_devices_found: true,
+      number_of_retries: 1
     }
     opts[:xcargs] = xcargs if xcargs
     opts

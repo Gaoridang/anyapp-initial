@@ -80,10 +80,25 @@ jobs:
             exit 1
           fi
 
-          echo "Resolved SCAN_DEVICE=$DEVICE"
+          # Prefer a specific OS when multiple runtimes share the same device name.
+          # 18.6 is commonly available on macos-15 and is more stable than newest betas.
+          OS_PIN=""
+          if xcrun simctl list devices available | grep -F "$DEVICE" | grep -q "18.6"; then
+            OS_PIN="OS=18.6"
+          elif xcrun simctl list devices available | grep -F "$DEVICE" | grep -q "18.5"; then
+            OS_PIN="OS=18.5"
+          fi
+
+          if [ -n "$OS_PIN" ]; then
+            DEST="platform=iOS Simulator,name=$DEVICE,$OS_PIN"
+          else
+            DEST="platform=iOS Simulator,name=$DEVICE"
+          fi
+
+          echo "Resolved SCAN_DEVICE=$DEVICE DEST=$DEST"
           echo "device=$DEVICE" >> "$GITHUB_OUTPUT"
           echo "SCAN_DEVICE=$DEVICE" >> "$GITHUB_ENV"
-          echo "SCAN_DESTINATION=platform=iOS Simulator,name=$DEVICE" >> "$GITHUB_ENV"
+          echo "SCAN_DESTINATION=$DEST" >> "$GITHUB_ENV"
 
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1

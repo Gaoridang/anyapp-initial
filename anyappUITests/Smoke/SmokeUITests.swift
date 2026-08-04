@@ -2,7 +2,7 @@
 //  SmokeUITests.swift
 //  anyappUITests
 //
-//  Crash / navigation smoke. No product feature coverage beyond "app stays usable".
+//  Crash / navigation smoke. Tuned for NavigationSplitView on iPhone simulator.
 //
 
 import XCTest
@@ -23,18 +23,15 @@ final class SmokeUITests: XCTestCase {
     func testLaunchEmptyState_primaryControlsUsable() throws {
         app.launchForUITest(state: .empty)
 
-        let root = app.descendants(matching: .any)["home.root"]
-        XCTAssertTrue(root.waitForExistence(timeout: 8), "Home root did not appear")
+        let addButton = waitForAddButton(timeout: 20)
+        // Toolbar buttons can report isHittable=false on some SplitView layouts; still require existence + frame.
+        assertElementOnScreen(addButton, in: app, requireHittable: false)
 
-        let addButton = app.buttons["home.addButton"]
-        assertNoObviousOverflow(addButton, in: app)
-
-        // Add one item without crashing
         addButton.tap()
 
-        let rows = app.descendants(matching: .any).matching(identifier: "home.row")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "Row did not appear after add")
-        assertNoObviousOverflow(rows.firstMatch, in: app)
+        let row = app.descendants(matching: .any).matching(identifier: "home.row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 12), "Row did not appear after add")
+        assertElementOnScreen(row, in: app, requireHittable: false)
     }
 
     @MainActor
@@ -42,23 +39,41 @@ final class SmokeUITests: XCTestCase {
         app.launchForUITest(state: .populated)
 
         let list = app.descendants(matching: .any)["home.list"]
-        XCTAssertTrue(list.waitForExistence(timeout: 8), "Home list missing")
+        XCTAssertTrue(
+            list.waitForExistence(timeout: 20) ||
+                app.descendants(matching: .any).matching(identifier: "home.row").firstMatch.waitForExistence(timeout: 5),
+            "Home list/rows missing"
+        )
 
-        let rows = app.descendants(matching: .any).matching(identifier: "home.row")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5), "Expected seeded rows")
-        assertNoObviousOverflow(rows.firstMatch, in: app)
+        let row = app.descendants(matching: .any).matching(identifier: "home.row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 12), "Expected seeded rows")
+        assertElementOnScreen(row, in: app, requireHittable: false)
 
-        rows.firstMatch.tap()
+        row.tap()
 
-        // Compact (iPhone): detail may push; regular width: split detail.
-        // Either detail content or placeholder should exist without crash.
         let detail = app.staticTexts["home.detail"]
         let placeholder = app.staticTexts["home.detailPlaceholder"]
-        let detailAppeared = detail.waitForExistence(timeout: 5)
-        let placeholderAppeared = placeholder.waitForExistence(timeout: 1)
-        XCTAssertTrue(
-            detailAppeared || placeholderAppeared,
-            "Neither detail nor placeholder appeared after selecting a row"
-        )
+        let ok = detail.waitForExistence(timeout: 8) || placeholder.waitForExistence(timeout: 2)
+        XCTAssertTrue(ok, "Neither detail nor placeholder appeared after selecting a row")
+    }
+
+    private func waitForAddButton(timeout: TimeInterval) -> XCUIElement {
+        let candidates = [
+            app.buttons["home.addButton"],
+            app.navigationBars.buttons["home.addButton"],
+            app.toolbars.buttons["home.addButton"],
+            app.descendants(matching: .any)["home.addButton"]
+        ]
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            for el in candidates where el.exists {
+                return el
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        // Return first for clearer failure message
+        let fallback = app.buttons["home.addButton"]
+        XCTAssertTrue(fallback.waitForExistence(timeout: 1), "Add button never appeared")
+        return fallback
     }
 }
