@@ -88,7 +88,7 @@ Capture Progress:
 ```powershell
 git status -sb
 git push -u origin HEAD   # if needed; no force-push
-gh workflow run ui-screenshots.yml -f phase=<PHASE> -f run_smoke=true -f device="iPhone 16"
+gh workflow run ui-screenshots.yml -f phase=<PHASE> -f run_smoke=false -f device="iPhone 16"
 gh run list --workflow=ui-screenshots.yml --limit 5
 gh run watch <RUN_ID>
 gh run download <RUN_ID> -n app-screenshots -D .tmp-shots

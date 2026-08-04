@@ -1,0 +1,55 @@
+# Optional UI smoke only (does not capture screenshots).
+# Failures here do not block the screenshot pipeline.
+
+name: ui-smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: "Preferred Simulator device name"
+        required: false
+        default: "iPhone 16"
+        type: string
+
+jobs:
+  smoke:
+    name: UI smoke
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode and destination
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode.app ]; then
+            sudo xcode-select -s /Applications/Xcode.app
+          fi
+          PREFERRED="${{ inputs.device }}"
+          DEVICE="$PREFERRED"
+          OS_PIN=""
+          if xcrun simctl list devices available | grep -F "$DEVICE (" | grep -q "(18.6)"; then
+            OS_PIN="OS=18.6"
+          elif xcrun simctl list devices available | grep -F "$DEVICE (" | grep -q "(18.5)"; then
+            OS_PIN="OS=18.5"
+          fi
+          if [ -n "$OS_PIN" ]; then
+            echo "SCAN_DESTINATION=platform=iOS Simulator,name=$DEVICE,$OS_PIN" >> "$GITHUB_ENV"
+          else
+            echo "SCAN_DESTINATION=platform=iOS Simulator,name=$DEVICE" >> "$GITHUB_ENV"
+          fi
+          echo "SCAN_DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          echo "Using $SCAN_DEVICE / $SCAN_DESTINATION"
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+
+      - run: bundle install --jobs 4 --retry 3
+
+      - name: UI smoke
+        env:
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+        run: bundle exec fastlane ui_smoke

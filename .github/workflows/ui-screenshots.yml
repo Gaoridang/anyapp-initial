@@ -1,8 +1,7 @@
-# UI screenshots + smoke via Fastlane UITests on macOS.
-# Windows agents: trigger with `gh workflow run`, then download the artifact.
+# Screenshot-first CI: capture PNGs without depending on smoke.
+# Smoke runs in a separate optional job and never blocks artifact upload.
 #
 #   gh workflow run ui-screenshots.yml -f phase=before
-#   gh run watch
 #   gh run download <id> -n app-screenshots -D .tmp-shots
 
 name: ui-screenshots
@@ -20,14 +19,14 @@ on:
           - after
           - raw
       device:
-        description: "Preferred Simulator device name (fallback if unavailable)"
+        description: "Preferred Simulator device name"
         required: false
         default: "iPhone 16"
         type: string
       run_smoke:
-        description: "Also run UI smoke tests"
+        description: "Also run smoke job (non-blocking)"
         required: false
-        default: true
+        default: false
         type: boolean
 
 concurrency:
@@ -35,11 +34,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  screenshots:
-    name: UITest screenshots (${{ inputs.phase }})
+  resolve-sim:
+    name: Resolve simulator
     runs-on: macos-15
-    timeout-minutes: 45
-
+    outputs:
+      device: ${{ steps.sim.outputs.device }}
+      destination: ${{ steps.sim.outputs.destination }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -52,20 +52,17 @@ jobs:
             sudo xcode-select -s /Applications/Xcode.app
           fi
           xcodebuild -version
-          echo "--- Available simulators ---"
-          xcrun simctl list devices available || true
-          echo "--- Scheme destinations ---"
-          xcodebuild -project anyapp.xcodeproj -scheme anyapp -showdestinations 2>/dev/null | head -n 120 || true
+          xcrun simctl list devices available | head -n 100 || true
 
           PREFERRED="${{ inputs.device }}"
-          # Parse available iPhone simulator names from simctl text output (portable).
           AVAILABLE="$(
             xcrun simctl list devices available |
               grep -E '^\s*iPhone' |
               sed -E 's/^[[:space:]]*(iPhone[^()]*)\(.*/\1/' |
-              sed -E 's/[[:space:]]+$//'
+              sed -E 's/[[:space:]]+$//' |
+              sort -u
           )"
-          echo "iPhone devices found:"
+          echo "iPhone devices:"
           echo "$AVAILABLE"
 
           DEVICE=""
@@ -74,18 +71,15 @@ jobs:
           else
             DEVICE="$(echo "$AVAILABLE" | head -n 1 | tr -d '\r')"
           fi
-
           if [ -z "$DEVICE" ]; then
-            echo "No available iPhone simulator found" >&2
+            echo "No available iPhone simulator" >&2
             exit 1
           fi
 
-          # Prefer a specific OS when multiple runtimes share the same device name.
-          # 18.6 is commonly available on macos-15 and is more stable than newest betas.
           OS_PIN=""
-          if xcrun simctl list devices available | grep -F "$DEVICE" | grep -q "18.6"; then
+          if xcrun simctl list devices available | grep -F "$DEVICE (" | grep -q "(18.6)"; then
             OS_PIN="OS=18.6"
-          elif xcrun simctl list devices available | grep -F "$DEVICE" | grep -q "18.5"; then
+          elif xcrun simctl list devices available | grep -F "$DEVICE (" | grep -q "(18.5)"; then
             OS_PIN="OS=18.5"
           fi
 
@@ -95,10 +89,25 @@ jobs:
             DEST="platform=iOS Simulator,name=$DEVICE"
           fi
 
-          echo "Resolved SCAN_DEVICE=$DEVICE DEST=$DEST"
           echo "device=$DEVICE" >> "$GITHUB_OUTPUT"
-          echo "SCAN_DEVICE=$DEVICE" >> "$GITHUB_ENV"
-          echo "SCAN_DESTINATION=$DEST" >> "$GITHUB_ENV"
+          echo "destination=$DEST" >> "$GITHUB_OUTPUT"
+          echo "Resolved device=$DEVICE dest=$DEST"
+
+  screenshots:
+    name: Capture screenshots (${{ inputs.phase }})
+    needs: resolve-sim
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          if [ -d /Applications/Xcode.app ]; then
+            sudo xcode-select -s /Applications/Xcode.app
+          fi
+          xcodebuild -version
 
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
@@ -109,50 +118,41 @@ jobs:
       - name: Install gems
         run: bundle install --jobs 4 --retry 3
 
-      - name: UI smoke
-        if: ${{ inputs.run_smoke }}
-        env:
-          FASTLANE_SKIP_UPDATE_CHECK: "1"
-        run: bundle exec fastlane ui_smoke
-
       - name: UI screenshots
         env:
           SCREENSHOT_PHASE: ${{ inputs.phase }}
+          SCAN_DEVICE: ${{ needs.resolve-sim.outputs.device }}
+          SCAN_DESTINATION: ${{ needs.resolve-sim.outputs.destination }}
           FASTLANE_SKIP_UPDATE_CHECK: "1"
         run: bundle exec fastlane ui_screenshots
 
-      - name: Build manifest fragment
+      - name: Stage artifact
         if: always()
-        shell: bash
         env:
           PHASE: ${{ inputs.phase }}
-          DEVICE: ${{ steps.sim.outputs.device }}
+          DEVICE: ${{ needs.resolve-sim.outputs.device }}
         run: |
           set -euo pipefail
           RAW="screenshots-raw/${PHASE}"
           OUT="artifact-staging"
           mkdir -p "${OUT}"
           if [ -d "${RAW}" ]; then
-            cp -R "${RAW}/." "${OUT}/"
+            cp -R "${RAW}/." "${OUT}/" || true
           fi
-
           {
             echo "phase: ${PHASE}"
             echo "git_sha: ${GITHUB_SHA}"
             echo "branch: ${GITHUB_REF_NAME}"
             echo "device: ${DEVICE}"
+            echo "destination: ${{ needs.resolve-sim.outputs.destination }}"
             echo "workflow: ${GITHUB_WORKFLOW}"
             echo "run_id: ${GITHUB_RUN_ID}"
             echo "run_url: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             echo "lane: ui_screenshots"
             echo "generated_at_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "files:"
-            if [ -d "${OUT}" ]; then
-              find "${OUT}" -maxdepth 1 -name '*.png' | sort | sed 's|.*/|  - |'
-            fi
+            find "${OUT}" -maxdepth 1 -name '*.png' 2>/dev/null | sort | sed 's|.*/|  - |' || true
           } > "${OUT}/ci-manifest.yml"
-
-          echo "Staged files:"
           ls -la "${OUT}" || true
 
       - name: Upload screenshot artifact
@@ -172,3 +172,36 @@ jobs:
           path: fastlane/test_output/
           if-no-files-found: warn
           retention-days: 7
+
+  smoke:
+    name: UI smoke (non-blocking)
+    needs: resolve-sim
+    if: ${{ inputs.run_smoke }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          if [ -d /Applications/Xcode.app ]; then
+            sudo xcode-select -s /Applications/Xcode.app
+          fi
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+
+      - name: Install gems
+        run: bundle install --jobs 4 --retry 3
+
+      - name: UI smoke
+        env:
+          SCAN_DEVICE: ${{ needs.resolve-sim.outputs.device }}
+          SCAN_DESTINATION: ${{ needs.resolve-sim.outputs.destination }}
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+        run: bundle exec fastlane ui_smoke

@@ -25,16 +25,15 @@ platform :ios do
     "platform=iOS Simulator,name=#{device}"
   end
 
-  def common_scan_options(output_directory:, only_testing:, xcargs: nil)
+  def common_scan_options(output_directory:, only_testing:, xcargs: nil, clean: true)
     opts = {
       project: PROJECT,
       scheme: SCHEME,
       destination: scan_destination,
-      clean: true,
+      clean: clean,
       result_bundle: true,
       output_directory: output_directory,
       only_testing: only_testing,
-      # Avoid hard-failing when a specific named device is flaky; destination is set above.
       ensure_devices_found: true,
       number_of_retries: 1
     }

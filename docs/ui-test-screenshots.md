@@ -38,11 +38,16 @@ screenshots/
 
 ```bash
 bundle install
-bundle exec fastlane ui_smoke
+# Screenshots (primary green path)
 SCREENSHOT_PHASE=before bundle exec fastlane ui_screenshots
-# or
-SCREENSHOT_PHASE=after bundle exec fastlane ui_verify
+# Smoke is optional / separate workflow (ui-smoke.yml)
+bundle exec fastlane ui_smoke
 ```
+
+CI:
+
+- `ui-screenshots.yml` — **screenshots only** by default (`run_smoke=false`). Smoke is a separate non-blocking job when enabled.
+- `ui-smoke.yml` — interaction smoke only.
 
 Environment:
 

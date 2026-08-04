@@ -5,7 +5,7 @@
 ```powershell
 gh workflow run ui-screenshots.yml `
   -f phase=before `
-  -f run_smoke=true `
+  -f run_smoke=false `
   -f device="iPhone 16"
 ```
 
