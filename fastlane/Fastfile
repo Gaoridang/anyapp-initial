@@ -10,28 +10,46 @@ platform :ios do
   SCHEME = "anyapp"
   UI_TEST_TARGET = "anyappUITests"
 
-  def scan_device
-    ENV.fetch("SCAN_DEVICE", "iPhone 16")
-  end
-
   def ensure_dir(path)
     require "fileutils"
     FileUtils.mkdir_p(path)
     path
   end
 
+  # Prefer explicit SCAN_DESTINATION; else name-based simulator destination.
+  def scan_destination
+    explicit = ENV["SCAN_DESTINATION"].to_s.strip
+    return explicit unless explicit.empty?
+
+    device = ENV.fetch("SCAN_DEVICE", "iPhone 16")
+    "platform=iOS Simulator,name=#{device}"
+  end
+
+  def common_scan_options(output_directory:, only_testing:, xcargs: nil)
+    opts = {
+      project: PROJECT,
+      scheme: SCHEME,
+      destination: scan_destination,
+      clean: true,
+      result_bundle: true,
+      output_directory: output_directory,
+      only_testing: only_testing,
+      # Avoid hard-failing when a specific named device is flaky; destination is set above.
+      ensure_devices_found: true
+    }
+    opts[:xcargs] = xcargs if xcargs
+    opts
+  end
+
   desc "UI smoke: launch, basic navigation, overflow heuristics (no screenshots required)"
   lane :ui_smoke do
     ensure_dir("fastlane/test_output")
-
+    UI.message("Using destination: #{scan_destination}")
     run_tests(
-      project: PROJECT,
-      scheme: SCHEME,
-      device: scan_device,
-      clean: true,
-      result_bundle: true,
-      output_directory: "fastlane/test_output/smoke",
-      only_testing: ["#{UI_TEST_TARGET}/SmokeUITests"]
+      **common_scan_options(
+        output_directory: "fastlane/test_output/smoke",
+        only_testing: ["#{UI_TEST_TARGET}/SmokeUITests"]
+      )
     )
   end
 
@@ -49,22 +67,18 @@ platform :ios do
     ensure_dir(raw_dir)
 
     # TEST_RUNNER_* is injected into the XCTest process as env without the prefix.
-    # UI_SCREENSHOT_DIR → where PNG files are written by UITestSupport.
-    # SCREENSHOT_PHASE → optional metadata for tests.
     xcargs = [
       "TEST_RUNNER_UI_SCREENSHOT_DIR=#{raw_dir}",
       "TEST_RUNNER_SCREENSHOT_PHASE=#{phase}"
     ].join(" ")
 
+    UI.message("Using destination: #{scan_destination}")
     run_tests(
-      project: PROJECT,
-      scheme: SCHEME,
-      device: scan_device,
-      clean: true,
-      result_bundle: true,
-      output_directory: "fastlane/test_output/screenshots",
-      only_testing: ["#{UI_TEST_TARGET}/ScreenshotUITests"],
-      xcargs: xcargs
+      **common_scan_options(
+        output_directory: "fastlane/test_output/screenshots",
+        only_testing: ["#{UI_TEST_TARGET}/ScreenshotUITests"],
+        xcargs: xcargs
+      )
     )
 
     pngs = Dir.glob(File.join(raw_dir, "*.png"))

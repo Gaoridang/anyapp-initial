@@ -20,7 +20,7 @@ on:
           - after
           - raw
       device:
-        description: "Simulator device name for scan"
+        description: "Preferred Simulator device name (fallback if unavailable)"
         required: false
         default: "iPhone 16"
         type: string
@@ -44,14 +44,51 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode
+      - name: Select Xcode and resolve simulator
+        id: sim
         run: |
-          # Prefer newest installed Xcode; fall back to default on the image.
+          set -euo pipefail
           if [ -d /Applications/Xcode.app ]; then
             sudo xcode-select -s /Applications/Xcode.app
           fi
           xcodebuild -version
-          xcrun simctl list devices available | head -n 80
+          echo "--- Available simulators ---"
+          xcrun simctl list devices available || true
+          echo "--- Scheme destinations ---"
+          xcodebuild -project anyapp.xcodeproj -scheme anyapp -showdestinations 2>/dev/null | head -n 120 || true
+
+          PREFERRED="${{ inputs.device }}"
+          # Pick an available iPhone simulator name (prefer input, else first iPhone).
+          AVAILABLE="$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+names = []
+for _runtime, devices in data.get("devices", {}).items():
+    for d in devices:
+        name = d.get("name") or ""
+        if d.get("isAvailable") and name.startswith("iPhone"):
+            names.append(name)
+print("\n".join(names))
+')"
+          echo "iPhone devices found:"
+          echo "$AVAILABLE"
+
+          DEVICE=""
+          if echo "$AVAILABLE" | grep -Fxq "$PREFERRED"; then
+            DEVICE="$PREFERRED"
+          else
+            DEVICE="$(echo "$AVAILABLE" | head -n 1)"
+          fi
+
+          if [ -z "$DEVICE" ]; then
+            echo "No available iPhone simulator found" >&2
+            exit 1
+          fi
+
+          echo "Resolved SCAN_DEVICE=$DEVICE"
+          echo "device=$DEVICE" >> "$GITHUB_OUTPUT"
+          echo "SCAN_DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          echo "SCAN_DESTINATION=platform=iOS Simulator,name=$DEVICE" >> "$GITHUB_ENV"
 
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
@@ -65,13 +102,11 @@ jobs:
       - name: UI smoke
         if: ${{ inputs.run_smoke }}
         env:
-          SCAN_DEVICE: ${{ inputs.device }}
           FASTLANE_SKIP_UPDATE_CHECK: "1"
         run: bundle exec fastlane ui_smoke
 
       - name: UI screenshots
         env:
-          SCAN_DEVICE: ${{ inputs.device }}
           SCREENSHOT_PHASE: ${{ inputs.phase }}
           FASTLANE_SKIP_UPDATE_CHECK: "1"
         run: bundle exec fastlane ui_screenshots
@@ -81,7 +116,7 @@ jobs:
         shell: bash
         env:
           PHASE: ${{ inputs.phase }}
-          DEVICE: ${{ inputs.device }}
+          DEVICE: ${{ steps.sim.outputs.device }}
         run: |
           set -euo pipefail
           RAW="screenshots-raw/${PHASE}"
@@ -103,8 +138,7 @@ jobs:
             echo "generated_at_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "files:"
             if [ -d "${OUT}" ]; then
-              find "${OUT}" -maxdepth 1 -name '*.png' -printf '  - %f\n' | sort || \
-                find "${OUT}" -maxdepth 1 -name '*.png' | sort | sed 's|.*/|  - |'
+              find "${OUT}" -maxdepth 1 -name '*.png' | sort | sed 's|.*/|  - |'
             fi
           } > "${OUT}/ci-manifest.yml"
 
