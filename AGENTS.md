@@ -62,6 +62,11 @@ Rules:
 
 - Follow normal safety: no force-push to default branch, no secrets in commits, no git config changes.
 - Prefer PR evidence under `screenshots/` with naming rules in `screenshots/manifest.md`.
+- **UI PRs:** put **inline before/after screenshots at the top** of the PR body using
+  `https://raw.githubusercontent.com/<owner>/<repo>/<head-branch>/screenshots/<file>.png`.
+  Relative paths like `![](screenshots/…)` do **not** render in PR descriptions.
+  Reviewers must be able to judge the UI without opening Files changed — see
+  `.grok/skills/pr-with-screenshots/SKILL.md`.
 
 ## Do not
 
