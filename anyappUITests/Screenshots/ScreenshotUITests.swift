@@ -33,7 +33,7 @@ final class ScreenshotUITests: XCTestCase {
         waitForAppReady()
         // Prefer waiting for seeded content when present; do not fail hard if slow.
         let row = app.descendants(matching: .any).matching(identifier: "home.row").firstMatch
-        _ = row.waitForExistence(timeout: 15)
+        _ = row.waitForExistence(timeout: 20)
         captureScreen(.home, state: .populated, app: app)
     }
 
@@ -46,13 +46,13 @@ final class ScreenshotUITests: XCTestCase {
         )
         // Navigation chrome is a stable signal for the template home screen.
         let nav = app.navigationBars.firstMatch
-        if !nav.waitForExistence(timeout: 20) {
-            // Fallback: any window content
+        if !nav.waitForExistence(timeout: 25) {
             XCTAssertTrue(
                 app.windows.firstMatch.waitForExistence(timeout: 5),
                 "No navigation bar or window after launch"
             )
         }
-        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        // Allow first frame to paint before screenshot.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.0))
     }
 }

@@ -25,8 +25,8 @@ platform :ios do
     "platform=iOS Simulator,name=#{device}"
   end
 
-  def common_scan_options(output_directory:, only_testing:, xcargs: nil, clean: true)
-    opts = {
+  def common_scan_options(output_directory:, only_testing:, clean: true)
+    {
       project: PROJECT,
       scheme: SCHEME,
       destination: scan_destination,
@@ -35,13 +35,64 @@ platform :ios do
       output_directory: output_directory,
       only_testing: only_testing,
       ensure_devices_found: true,
-      number_of_retries: 1
+      number_of_retries: 1,
+      # Avoid parallel clones writing/races on CI.
+      disable_concurrent_testing: true,
+      # xcbeautify loses some useful env/debug lines; keep default formatter flexible.
+      output_types: "junit"
     }
-    opts[:xcargs] = xcargs if xcargs
-    opts
   end
 
-  desc "UI smoke: launch, basic navigation, overflow heuristics (no screenshots required)"
+  # Xcode forwards TEST_RUNNER_* from the xcodebuild process environment into the
+  # XCTest process (prefix stripped). Setting these on ENV is more reliable than
+  # stuffing them into xcargs (build settings).
+  def apply_test_runner_env!(key:, value:)
+    ENV["TEST_RUNNER_#{key}"] = value
+    ENV[key] = value
+  end
+
+  def harvest_pngs_from_xcresult!(xcresult, dest_dir)
+    return [] unless xcresult && File.exist?(xcresult.to_s)
+
+    require "fileutils"
+    require "shellwords"
+    found = Dir.glob(File.join(xcresult.to_s, "**", "*.{png,PNG,jpeg,JPEG,jpg,JPG}"))
+    copied = []
+    found.each_with_index do |src, idx|
+      base = File.basename(src)
+      dest = File.join(dest_dir, base)
+      dest = File.join(dest_dir, "xcresult_#{idx}_#{base}") if File.exist?(dest)
+      FileUtils.cp(src, dest)
+      copied << dest
+    end
+
+    # Modern xcresult stores attachments opaquely; try export if available.
+    if copied.empty?
+      export_dir = File.join(dest_dir, "_xcresult_export")
+      FileUtils.rm_rf(export_dir)
+      FileUtils.mkdir_p(export_dir)
+      begin
+        sh(
+          "xcrun xcresulttool export attachments " \
+          "--path #{Shellwords.escape(xcresult.to_s)} " \
+          "--output-path #{Shellwords.escape(export_dir)}",
+          log: true
+        )
+      rescue StandardError => e
+        UI.important("xcresulttool export attachments failed: #{e}")
+      end
+      Dir.glob(File.join(export_dir, "**", "*.{png,PNG,jpeg,JPEG,jpg,JPG}")).each_with_index do |src, idx|
+        dest = File.join(dest_dir, File.basename(src))
+        dest = File.join(dest_dir, "export_#{idx}_#{File.basename(src)}") if File.exist?(dest)
+        FileUtils.cp(src, dest)
+        copied << dest
+      end
+    end
+
+    copied
+  end
+
+  desc "UI smoke: launch, basic navigation (no screenshots required)"
   lane :ui_smoke do
     ensure_dir("fastlane/test_output")
     UI.message("Using destination: #{scan_destination}")
@@ -56,6 +107,7 @@ platform :ios do
   desc "UI screenshots: run ScreenshotUITests and write PNGs under screenshots-raw/{phase}"
   lane :ui_screenshots do
     require "fileutils"
+    require "shellwords"
 
     phase = ENV.fetch("SCREENSHOT_PHASE", "before")
     unless %w[before after raw].include?(phase)
@@ -68,7 +120,8 @@ platform :ios do
 
     config_swift = File.expand_path("../anyappUITests/Support/ScreenshotDir.swift", __dir__)
     original_config = File.exist?(config_swift) ? File.read(config_swift) : nil
-    # Inject absolute output path at compile time (reliable when TEST_RUNNER_* is dropped).
+
+    # 1) Compile-time path (survives TEST_RUNNER_* not being forwarded).
     File.write(
       config_swift,
       <<~SWIFT
@@ -79,7 +132,11 @@ platform :ios do
       SWIFT
     )
 
-    # Also pass env for runners that honor TEST_RUNNER_*.
+    # 2) Process env for xcodebuild → XCTest (TEST_RUNNER_ prefix stripped).
+    apply_test_runner_env!(key: "UI_SCREENSHOT_DIR", value: raw_dir)
+    apply_test_runner_env!(key: "SCREENSHOT_PHASE", value: phase)
+
+    # 3) Also pass as xcodebuild args (belt-and-suspenders).
     xcargs = [
       "TEST_RUNNER_UI_SCREENSHOT_DIR=#{raw_dir}",
       "TEST_RUNNER_SCREENSHOT_PHASE=#{phase}"
@@ -88,35 +145,31 @@ platform :ios do
     begin
       UI.message("Using destination: #{scan_destination}")
       UI.message("Screenshot output dir: #{raw_dir}")
-      run_tests(
-        **common_scan_options(
-          output_directory: "fastlane/test_output/screenshots",
-          only_testing: ["#{UI_TEST_TARGET}/ScreenshotUITests"],
-          xcargs: xcargs
-        )
+      UI.message("TEST_RUNNER_UI_SCREENSHOT_DIR=#{ENV['TEST_RUNNER_UI_SCREENSHOT_DIR']}")
+
+      opts = common_scan_options(
+        output_directory: "fastlane/test_output/screenshots",
+        only_testing: ["#{UI_TEST_TARGET}/ScreenshotUITests"]
       )
+      opts[:xcargs] = xcargs
+
+      run_tests(**opts)
     ensure
       # Restore default so the working tree stays clean after the lane.
-      if original_config
-        File.write(config_swift, original_config)
-      end
+      File.write(config_swift, original_config) if original_config
     end
 
     pngs = Dir.glob(File.join(raw_dir, "*.png"))
     if pngs.empty?
-      # Last-resort: harvest any PNGs stored inside the result bundle.
+      UI.important("No direct PNGs in #{raw_dir}; trying xcresult harvest…")
       xcresult = lane_context[SharedValues::SCAN_GENERATED_XCRESULT_PATH]
-      if xcresult && File.exist?(xcresult.to_s)
-        UI.important("No direct PNGs; searching xcresult for png files: #{xcresult}")
-        found = Dir.glob(File.join(xcresult.to_s, "**", "*.png"))
-        found.each_with_index do |src, idx|
-          dest = File.join(raw_dir, File.basename(src))
-          dest = File.join(raw_dir, "shot_#{idx}.png") if File.exist?(dest)
-          FileUtils.cp(src, dest)
-        end
-        pngs = Dir.glob(File.join(raw_dir, "*.png"))
-      end
+      harvest_pngs_from_xcresult!(xcresult, raw_dir)
+      pngs = Dir.glob(File.join(raw_dir, "*.png"))
     end
+
+    # List what we have for CI logs.
+    UI.message("Contents of #{raw_dir}:")
+    Dir.children(raw_dir).each { |n| UI.message("  - #{n}") } if Dir.exist?(raw_dir)
 
     UI.user_error!("No PNG screenshots written to #{raw_dir}") if pngs.empty?
 

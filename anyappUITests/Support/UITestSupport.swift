@@ -3,7 +3,8 @@
 //  anyappUITests
 //
 //  Shared helpers for smoke tests, layout checks, and screenshot capture.
-//  Screenshots are written to UI_SCREENSHOT_DIR (Mac host path) when set by CI/Fastlane.
+//  Screenshots are written to a host path when UI_SCREENSHOT_DIR / ScreenshotDir
+//  is provided by CI/Fastlane.
 //
 
 import XCTest
@@ -27,16 +28,25 @@ extension XCUIApplication {
         case .populated:
             launchArguments += ["-ui-state-populated"]
         }
+        // Faster / quieter CI launches.
+        launchArguments += ["-AppleLanguages", "(en)"]
+        launchArguments += ["-AppleLocale", "en_US"]
+        launchEnvironment["UITEST_RUNNING"] = "1"
         launch()
     }
 }
 
 enum ScreenshotCapture {
-    /// Output directory resolution order:
-    /// 1) UI_SCREENSHOT_DIR env (from TEST_RUNNER_UI_SCREENSHOT_DIR / shell)
+    /// Resolution order:
+    /// 1) UI_SCREENSHOT_DIR env (from TEST_RUNNER_UI_SCREENSHOT_DIR)
     /// 2) ScreenshotDir.path (injected by Fastlane before screenshot lane)
     static var outputDirectory: URL? {
-        if let path = ProcessInfo.processInfo.environment["UI_SCREENSHOT_DIR"], !path.isEmpty {
+        let env = ProcessInfo.processInfo.environment
+        if let path = env["UI_SCREENSHOT_DIR"], !path.isEmpty {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        // Some runners forward the prefixed key as-is.
+        if let path = env["TEST_RUNNER_UI_SCREENSHOT_DIR"], !path.isEmpty {
             return URL(fileURLWithPath: path, isDirectory: true)
         }
         if let path = ScreenshotDir.path, !path.isEmpty {
@@ -45,34 +55,52 @@ enum ScreenshotCapture {
         return nil
     }
 
-    /// Optional phase label from TEST_RUNNER_SCREENSHOT_PHASE (before|after).
+    /// Optional phase label from SCREENSHOT_PHASE / TEST_RUNNER_SCREENSHOT_PHASE.
     static var phase: String {
-        let value = ProcessInfo.processInfo.environment["SCREENSHOT_PHASE"] ?? "raw"
+        let env = ProcessInfo.processInfo.environment
+        let value = env["SCREENSHOT_PHASE"]
+            ?? env["TEST_RUNNER_SCREENSHOT_PHASE"]
+            ?? "raw"
         return value.isEmpty ? "raw" : value
     }
 
-    /// Write PNG as `{screenId}_{state}.png` when UI_SCREENSHOT_DIR is set (CI/Fastlane).
+    /// Write PNG as `{screenId}_{state}.png` into the resolved output directory.
     @discardableResult
     static func writePNG(
         _ screenshot: XCUIScreenshot,
         screen: UITestScreenID,
         state: UITestState
-    ) throws -> URL? {
+    ) throws -> URL {
         guard let dir = outputDirectory else {
-            return nil
+            throw NSError(
+                domain: "ScreenshotCapture",
+                code: 1,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "No screenshot output dir. Set UI_SCREENSHOT_DIR or ScreenshotDir.path."
+                ]
+            )
         }
 
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         let fileName = "\(screen.rawValue)_\(state.rawValue).png"
         let url = dir.appendingPathComponent(fileName)
-        try screenshot.pngRepresentation.write(to: url)
+        let data = screenshot.pngRepresentation
+        guard !data.isEmpty else {
+            throw NSError(
+                domain: "ScreenshotCapture",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Empty PNG data for \(fileName)"]
+            )
+        }
+        try data.write(to: url, options: .atomic)
         return url
     }
 }
 
 extension XCTestCase {
-    /// Attach screenshot to the test result bundle and optionally write PNG to UI_SCREENSHOT_DIR.
+    /// Attach screenshot to the test result bundle and write PNG to output dir.
     func captureScreen(
         _ screen: UITestScreenID,
         state: UITestState,
@@ -80,6 +108,16 @@ extension XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
+        let resolved = ScreenshotCapture.outputDirectory?.path ?? "(nil)"
+        NSLog(
+            "ScreenshotCapture phase=%@ dir=%@ envUI=%@ envTEST=%@ compilePath=%@",
+            ScreenshotCapture.phase,
+            resolved,
+            ProcessInfo.processInfo.environment["UI_SCREENSHOT_DIR"] ?? "(nil)",
+            ProcessInfo.processInfo.environment["TEST_RUNNER_UI_SCREENSHOT_DIR"] ?? "(nil)",
+            ScreenshotDir.path ?? "(nil)"
+        )
+
         guard ScreenshotCapture.outputDirectory != nil else {
             XCTFail(
                 "No screenshot output dir. Set UI_SCREENSHOT_DIR or ScreenshotDir.path (Fastlane ui_screenshots).",
@@ -96,18 +134,25 @@ extension XCTestCase {
         add(attachment)
 
         do {
-            guard let url = try ScreenshotCapture.writePNG(screenshot, screen: screen, state: state) else {
-                XCTFail("writePNG returned nil for \(screen.rawValue)_\(state.rawValue)", file: file, line: line)
-                return
-            }
-            NSLog("Wrote screenshot \(url.path)")
+            let url = try ScreenshotCapture.writePNG(screenshot, screen: screen, state: state)
+            NSLog("Wrote screenshot \(url.path) bytes=\(screenshot.pngRepresentation.count)")
+            // Prove the file is visible to the host immediately.
+            XCTAssertTrue(
+                FileManager.default.fileExists(atPath: url.path),
+                "PNG missing on disk after write: \(url.path)",
+                file: file,
+                line: line
+            )
         } catch {
-            XCTFail("Failed to write screenshot \(screen.rawValue)_\(state.rawValue): \(error)", file: file, line: line)
+            XCTFail(
+                "Failed to write screenshot \(screen.rawValue)_\(state.rawValue): \(error)",
+                file: file,
+                line: line
+            )
         }
     }
 
     /// Soft layout guard: element exists and frame is mostly within the app bounds.
-    /// Toolbar / SplitView chrome often reports `isHittable == false` even when usable.
     func assertElementOnScreen(
         _ element: XCUIElement,
         in app: XCUIApplication,
@@ -118,7 +163,12 @@ extension XCTestCase {
     ) {
         XCTAssertTrue(element.waitForExistence(timeout: 8), "Missing element \(element)", file: file, line: line)
         if requireHittable {
-            XCTAssertTrue(element.isHittable, "Element not hittable (possible clip/overflow): \(element)", file: file, line: line)
+            XCTAssertTrue(
+                element.isHittable,
+                "Element not hittable (possible clip/overflow): \(element)",
+                file: file,
+                line: line
+            )
         }
 
         let frame = element.frame
@@ -128,16 +178,19 @@ extension XCTestCase {
             return
         }
 
-        // Intersect with app bounds (allow small toolbar/safe-area bleed).
         let intersects =
             frame.maxX >= bounds.minX - tolerance &&
             frame.minX <= bounds.maxX + tolerance &&
             frame.maxY >= bounds.minY - tolerance &&
             frame.minY <= bounds.maxY + tolerance
-        XCTAssertTrue(intersects, "Element frame outside app bounds: \(frame) vs \(bounds)", file: file, line: line)
+        XCTAssertTrue(
+            intersects,
+            "Element frame outside app bounds: \(frame) vs \(bounds)",
+            file: file,
+            line: line
+        )
     }
 
-    /// Backward-compatible name used by screenshot tests.
     func assertNoObviousOverflow(
         _ element: XCUIElement,
         in app: XCUIApplication,
@@ -145,6 +198,13 @@ extension XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        assertElementOnScreen(element, in: app, requireHittable: false, tolerance: tolerance, file: file, line: line)
+        assertElementOnScreen(
+            element,
+            in: app,
+            requireHittable: false,
+            tolerance: tolerance,
+            file: file,
+            line: line
+        )
     }
 }

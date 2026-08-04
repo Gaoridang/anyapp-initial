@@ -29,9 +29,11 @@ on:
         default: false
         type: boolean
 
+# Do NOT cancel in-progress runs: mid-test cancels were wiping long screenshot jobs
+# when the workflow was re-triggered during debugging.
 concurrency:
-  group: ui-screenshots-${{ github.ref }}-${{ inputs.phase }}
-  cancel-in-progress: true
+  group: ui-screenshots-${{ github.ref }}-${{ inputs.phase }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   resolve-sim:
@@ -40,6 +42,7 @@ jobs:
     outputs:
       device: ${{ steps.sim.outputs.device }}
       destination: ${{ steps.sim.outputs.destination }}
+      xcode_path: ${{ steps.sim.outputs.xcode_path }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -48,13 +51,27 @@ jobs:
         id: sim
         run: |
           set -euo pipefail
-          if [ -d /Applications/Xcode.app ]; then
-            sudo xcode-select -s /Applications/Xcode.app
+
+          # Prefer the newest full Xcode.app that can see iPhone simulators.
+          XCODE_PATH="/Applications/Xcode.app"
+          if [ ! -d "$XCODE_PATH" ]; then
+            # Fall back to any Xcode-*.app (beta naming).
+            CANDIDATE="$(ls -d /Applications/Xcode*.app 2>/dev/null | tail -n 1 || true)"
+            if [ -n "${CANDIDATE}" ]; then
+              XCODE_PATH="$CANDIDATE"
+            fi
           fi
+          sudo xcode-select -s "${XCODE_PATH}"
           xcodebuild -version
-          xcrun simctl list devices available | head -n 100 || true
+          echo "xcode_path=${XCODE_PATH}" >> "$GITHUB_OUTPUT"
+
+          echo "=== Available runtimes ==="
+          xcrun simctl list runtimes || true
+          echo "=== Available devices (head) ==="
+          xcrun simctl list devices available | head -n 120 || true
 
           PREFERRED="${{ inputs.device }}"
+          # Parse: "    iPhone 16 (UUID) (Shutdown)" under an iOS section.
           AVAILABLE="$(
             xcrun simctl list devices available |
               grep -E '^\s*iPhone' |
@@ -62,36 +79,60 @@ jobs:
               sed -E 's/[[:space:]]+$//' |
               sort -u
           )"
-          echo "iPhone devices:"
+          echo "iPhone device names:"
           echo "$AVAILABLE"
 
           DEVICE=""
           if echo "$AVAILABLE" | grep -Fxq "$PREFERRED"; then
             DEVICE="$PREFERRED"
           else
-            DEVICE="$(echo "$AVAILABLE" | head -n 1 | tr -d '\r')"
+            # Prefer modern iPhones when preferred is missing (e.g. iPhone 16 → 15).
+            for CAND in "iPhone 16" "iPhone 16 Pro" "iPhone 15" "iPhone 15 Pro" "iPhone 14"; do
+              if echo "$AVAILABLE" | grep -Fxq "$CAND"; then
+                DEVICE="$CAND"
+                break
+              fi
+            done
+            if [ -z "$DEVICE" ]; then
+              DEVICE="$(echo "$AVAILABLE" | head -n 1 | tr -d '\r')"
+            fi
           fi
           if [ -z "$DEVICE" ]; then
             echo "No available iPhone simulator" >&2
             exit 1
           fi
 
+          # Prefer a concrete OS pin when multiple runtimes expose the same name.
           OS_PIN=""
-          if xcrun simctl list devices available | grep -F "$DEVICE (" | grep -q "(18.6)"; then
-            OS_PIN="OS=18.6"
-          elif xcrun simctl list devices available | grep -F "$DEVICE (" | grep -q "(18.5)"; then
-            OS_PIN="OS=18.5"
+          DEVICE_LINES="$(xcrun simctl list devices available | grep -F "$DEVICE (" || true)"
+          for OS in 18.6 18.5 18.4 18.2 18.1 18.0 26.2 26.1 26.0 17.5 17.4 17.2 17.0; do
+            if echo "$DEVICE_LINES" | grep -q "(${OS})"; then
+              OS_PIN="OS=${OS}"
+              break
+            fi
+          done
+          # Also try runtime section headers if device lines lack OS.
+          if [ -z "$OS_PIN" ]; then
+            if xcrun simctl list devices available | grep -E 'iOS 18\.6' >/dev/null; then
+              OS_PIN="OS=18.6"
+            elif xcrun simctl list devices available | grep -E 'iOS 18\.' >/dev/null; then
+              OS_PIN="OS=18.5"
+            fi
           fi
 
           if [ -n "$OS_PIN" ]; then
-            DEST="platform=iOS Simulator,name=$DEVICE,$OS_PIN"
+            DEST="platform=iOS Simulator,name=${DEVICE},${OS_PIN}"
           else
-            DEST="platform=iOS Simulator,name=$DEVICE"
+            DEST="platform=iOS Simulator,name=${DEVICE}"
           fi
 
-          echo "device=$DEVICE" >> "$GITHUB_OUTPUT"
-          echo "destination=$DEST" >> "$GITHUB_OUTPUT"
-          echo "Resolved device=$DEVICE dest=$DEST"
+          # Prove xcodebuild can see this destination for the scheme.
+          echo "Probing destinations for scheme anyapp…"
+          xcodebuild -project anyapp.xcodeproj -scheme anyapp -showdestinations 2>&1 | head -n 80 || true
+
+          echo "device=${DEVICE}" >> "$GITHUB_OUTPUT"
+          echo "destination=${DEST}" >> "$GITHUB_OUTPUT"
+          echo "Resolved device=${DEVICE} dest=${DEST}"
 
   screenshots:
     name: Capture screenshots (${{ inputs.phase }})
@@ -104,10 +145,30 @@ jobs:
 
       - name: Select Xcode
         run: |
-          if [ -d /Applications/Xcode.app ]; then
-            sudo xcode-select -s /Applications/Xcode.app
+          set -euo pipefail
+          XCODE_PATH="${{ needs.resolve-sim.outputs.xcode_path }}"
+          if [ -z "${XCODE_PATH}" ] || [ ! -d "${XCODE_PATH}" ]; then
+            XCODE_PATH="/Applications/Xcode.app"
           fi
+          sudo xcode-select -s "${XCODE_PATH}"
           xcodebuild -version
+
+      - name: Boot simulator
+        env:
+          DEVICE: ${{ needs.resolve-sim.outputs.device }}
+        run: |
+          set -euo pipefail
+          # Best-effort boot so the first xcodebuild is not stuck creating the sim.
+          UDID="$(
+            xcrun simctl list devices available |
+              grep -F "${DEVICE} (" |
+              head -n 1 |
+              sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/' || true
+          )"
+          echo "Device=${DEVICE} udid=${UDID}"
+          if [ -n "${UDID}" ]; then
+            xcrun simctl bootstatus "${UDID}" -b || xcrun simctl boot "${UDID}" || true
+          fi
 
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
@@ -124,7 +185,19 @@ jobs:
           SCAN_DEVICE: ${{ needs.resolve-sim.outputs.device }}
           SCAN_DESTINATION: ${{ needs.resolve-sim.outputs.destination }}
           FASTLANE_SKIP_UPDATE_CHECK: "1"
-        run: bundle exec fastlane ui_screenshots
+          # Also expose without TEST_RUNNER_ for any custom tooling.
+          UI_SCREENSHOT_DIR: ${{ github.workspace }}/screenshots-raw/${{ inputs.phase }}
+        run: |
+          set -euo pipefail
+          mkdir -p "screenshots-raw/${SCREENSHOT_PHASE}"
+          # Fastlane also injects TEST_RUNNER_* and ScreenshotDir.swift.
+          export TEST_RUNNER_UI_SCREENSHOT_DIR="${UI_SCREENSHOT_DIR}"
+          export TEST_RUNNER_SCREENSHOT_PHASE="${SCREENSHOT_PHASE}"
+          echo "UI_SCREENSHOT_DIR=${UI_SCREENSHOT_DIR}"
+          echo "SCAN_DESTINATION=${SCAN_DESTINATION}"
+          bundle exec fastlane ui_screenshots
+          echo "=== screenshots-raw tree ==="
+          find screenshots-raw -type f | sort || true
 
       - name: Stage artifact
         if: always()
@@ -186,9 +259,11 @@ jobs:
 
       - name: Select Xcode
         run: |
-          if [ -d /Applications/Xcode.app ]; then
-            sudo xcode-select -s /Applications/Xcode.app
+          XCODE_PATH="${{ needs.resolve-sim.outputs.xcode_path }}"
+          if [ -z "${XCODE_PATH}" ] || [ ! -d "${XCODE_PATH}" ]; then
+            XCODE_PATH="/Applications/Xcode.app"
           fi
+          sudo xcode-select -s "${XCODE_PATH}"
 
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
