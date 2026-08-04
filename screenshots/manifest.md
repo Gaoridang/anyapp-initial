@@ -45,3 +45,17 @@ _(New entries are appended by `scripts/promote-screenshots.ps1`.)_
 | `home_empty.png` | `20260804-1711_before_home_empty.png` | home | empty |
 | `home_populated.png` | `20260804-1711_before_home_populated.png` | home | populated |
 
+## 20260804-1727 (after)
+
+- phase: `after`
+- timestamp: `20260804-1727`
+- git_sha: `7d5a4d4fa41400ca258ef0db052e3ed3588f9368`
+- device: `iPhone 16`
+- ci_run_url: https://github.com/Gaoridang/anyapp-initial/actions/runs/30891073761
+- source_dir: `C:\Users\USER\Desktop\test\anyapp-initial\.tmp-shots-after`
+
+| raw | promoted | screen_id | state |
+|-----|----------|-----------|-------|
+| `home_empty.png` | `20260804-1727_after_home_empty.png` | home | empty |
+| `home_populated.png` | `20260804-1727_after_home_populated.png` | home | populated |
+
