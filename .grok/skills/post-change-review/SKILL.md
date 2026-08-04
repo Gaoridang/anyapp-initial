@@ -3,8 +3,8 @@ name: post-change-review
 description: >
   Reviews the diff for scope drift, security, UI adjacent crash, and overflow
   using code analysis and UITest/CI signals. Pipeline step after implement and
-  before after-screenshots/PR. Use after coding, before PR, continuing the
-  feature pipeline, or /post-change-review.
+  before after-screenshots/PR. Use after coding, review_only workflow from
+  classify-user-request, before PR, or /post-change-review.
 metadata:
   short-description: "Scope, security, UI crash/overflow"
 ---
@@ -23,12 +23,14 @@ metadata:
 
 ### Chain control
 
-1. No meaningful diff → stop; if no Confirmed Plan, still review vs user request (reduced confidence).
-2. GATE **FAIL** → fix code (implement), then **re-run this skill** (do not capture after / PR).
-3. GATE **PASS** or **PASS_WITH_WARNINGS**:
-   - UI: **read and run** [capture-app-screenshots](../capture-app-screenshots/SKILL.md) with `phase=after`
-   - non-UI: **read and run** [pr-with-screenshots](../pr-with-screenshots/SKILL.md)
-4. Do not open PR from this skill.
+1. Prefer `## Request classification` (e.g. `review_only` vs full chain). If missing, classify lightly or proceed with reduced confidence.
+2. No meaningful diff → stop.
+3. GATE **FAIL** → fix → **re-run this skill** (no after-capture / PR).
+4. GATE **PASS** or **PASS_WITH_WARNINGS**:
+   - `review_only` stop_after → `next: stop` unless user asks for PR
+   - UI full chain → [capture-app-screenshots](../capture-app-screenshots/SKILL.md) `phase=after`
+   - non-UI → [pr-with-screenshots](../pr-with-screenshots/SKILL.md)
+5. Do not open PR from this skill.
 
 ## Role
 

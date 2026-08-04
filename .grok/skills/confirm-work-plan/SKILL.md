@@ -3,7 +3,8 @@ name: confirm-work-plan
 description: >
   Freezes Scope Lock + exploration into a Confirmed Plan and opens or blocks the
   implementation gate. Pipeline step after explore-directions and before coding.
-  Use when finalizing approach, continuing the feature pipeline, or /confirm-work-plan.
+  Use when finalizing approach, continuing a READY workflow from classify-user-request,
+  or /confirm-work-plan.
 metadata:
   short-description: "Freeze plan; gate implement"
 ---
@@ -21,10 +22,11 @@ metadata:
 
 ### Chain control
 
-1. Missing Scope Lock → [lock-task-scope](../lock-task-scope/SKILL.md).
-2. Missing exploration and user did not skip → [explore-directions](../explore-directions/SKILL.md).
-3. GATE `OPEN` and user did not pause: **immediately implement** only the Confirmed Plan in this session, then **read and run** [post-change-review](../post-change-review/SKILL.md).
-4. GATE `BLOCKED`: `wait_for_user` — no coding.
+1. No classification for this goal → [classify-user-request](../classify-user-request/SKILL.md).
+2. Missing Scope Lock → [lock-task-scope](../lock-task-scope/SKILL.md).
+3. Missing exploration and user did not skip → [explore-directions](../explore-directions/SKILL.md).
+4. GATE `OPEN` and user did not pause: **implement** only the Confirmed Plan, then **read and run** [post-change-review](../post-change-review/SKILL.md).
+5. GATE `BLOCKED`: `wait_for_user` — no coding.
 
 ## Role
 

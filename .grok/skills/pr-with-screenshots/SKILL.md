@@ -3,8 +3,8 @@ name: pr-with-screenshots
 description: >
   Opens a GitHub PR with summary and before/after screenshot evidence plus UITest
   notes. Final pipeline step after after-screenshots (UI) or post-change-review
-  (non-UI). Use when finishing the feature pipeline, PR with evidence, or
-  /pr-with-screenshots.
+  (non-UI). Use for pr_only or end of full_* workflows from classify-user-request,
+  finishing the feature pipeline, or /pr-with-screenshots.
 compatibility: Requires gh CLI auth and push access.
 metadata:
   short-description: "PR + screenshot evidence"
@@ -24,9 +24,10 @@ metadata:
 
 ### Chain control
 
-1. Review GATE not PASS* → **read and run** [post-change-review](../post-change-review/SKILL.md) (or stop with reason).
-2. UI missing after (or before) shots → **read and run** [capture-app-screenshots](../capture-app-screenshots/SKILL.md) with the missing phase, then return here.
-3. On PR success: `next: stop` — do not start a new feature chain unless the user asks.
+1. No classification and intent unclear → [classify-user-request](../classify-user-request/SKILL.md).
+2. Review GATE not PASS* → [post-change-review](../post-change-review/SKILL.md).
+3. UI missing before/after shots → [capture-app-screenshots](../capture-app-screenshots/SKILL.md) for missing phase, then return here.
+4. On PR success: `next: stop`.
 
 ## Role
 

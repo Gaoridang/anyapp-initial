@@ -3,7 +3,8 @@ name: explore-directions
 description: >
   Explores 2–3 implementation directions with read-only subagents; no code edits.
   Pipeline step after lock-task-scope and before confirm-work-plan. Use after Scope
-  Lock, for design options, continuing the feature pipeline, or /explore-directions.
+  Lock, for design options, continuing a READY workflow from classify-user-request,
+  or /explore-directions.
 metadata:
   short-description: "Read-only option exploration"
 ---
@@ -21,9 +22,10 @@ metadata:
 
 ### Chain control
 
-1. No Scope Lock in conversation → **do not invent scope**. **Read and run** [lock-task-scope](../lock-task-scope/SKILL.md) first, then return here.
-2. On success: **read and run** [confirm-work-plan](../confirm-work-plan/SKILL.md) unless user asked only for options.
-3. Never implement from this skill.
+1. No `## Request classification` and goal unclear → [classify-user-request](../classify-user-request/SKILL.md).
+2. No Scope Lock → **read and run** [lock-task-scope](../lock-task-scope/SKILL.md), then return here.
+3. On success: **read and run** [confirm-work-plan](../confirm-work-plan/SKILL.md) unless `explore_only` / user asked options only.
+4. Never implement from this skill.
 
 ## Role
 

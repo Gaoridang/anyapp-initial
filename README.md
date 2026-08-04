@@ -4,12 +4,18 @@ Bare SwiftUI + SwiftData iOS app with **UITest smoke**, **screenshot capture**, 
 
 > **Windows note:** There is no local Xcode/`xcodebuild` path. UI tests and screenshots run on **macOS CI** via Fastlane.
 
+## Agents
+
+- [AGENTS.md](AGENTS.md) — **classify user request first**, then run the skill workflow
+- [.grok/skills/](.grok/skills/) — pipeline skills (`/classify-user-request`, …)
+
 ## Quick links
 
 | Doc | Purpose |
 |-----|---------|
 | [docs/ui-test-screenshots.md](docs/ui-test-screenshots.md) | UITest + Fastlane + CI design |
 | [screenshots/manifest.md](screenshots/manifest.md) | Naming rules + promote flow |
+| [.grok/skills/README.md](.grok/skills/README.md) | Skill chain map |
 
 ## CI: screenshots
 

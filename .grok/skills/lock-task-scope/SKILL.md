@@ -2,8 +2,8 @@
 name: lock-task-scope
 description: >
   Freezes a feature request into a Scope Lock (In/Out/Forbidden/Acceptance).
-  Pipeline step after before-screenshots and before explore-directions. Use when
-  scoping work, preventing creep, continuing the feature pipeline after
+  Pipeline step after classify-user-request (and after before-screenshots when UI).
+  Use when scoping work, preventing creep, continuing a READY workflow, after
   capture-app-screenshots, or /lock-task-scope.
 metadata:
   short-description: "Freeze In/Out scope"
@@ -17,14 +17,16 @@ metadata:
 |--|--|
 | **Step** | **2** |
 | **Shared map** | [../_shared/feature-work-pipeline.md](../_shared/feature-work-pipeline.md) |
-| **Previous** | [capture-app-screenshots](../capture-app-screenshots/SKILL.md) `phase=before` (UI) or entry for non-UI |
-| **Next** | [explore-directions](../explore-directions/SKILL.md) → auto-continue |
+| **Previous** | [capture-app-screenshots](../capture-app-screenshots/SKILL.md) `before` (UI) or [classify-user-request](../classify-user-request/SKILL.md) (non-UI) |
+| **Next** | [explore-directions](../explore-directions/SKILL.md) → auto-continue (unless `stop_after: lock-task-scope`) |
 
 ### Chain control
 
-1. If UI work and no before-screenshots in session/`screenshots/`: **warn**, optionally run [capture-app-screenshots](../capture-app-screenshots/SKILL.md) first if user wants full pipeline; otherwise note residual risk and continue.
-2. On success with no blocking Open questions: **read and run** [explore-directions](../explore-directions/SKILL.md).
-3. If Open questions need the user: `action: wait_for_user` — do not explore yet.
+1. If no `## Request classification` for this goal: **read and run** [classify-user-request](../classify-user-request/SKILL.md) first.
+2. If UI work and no before-screenshots: **warn**; for `full_ui_feature` prefer [capture-app-screenshots](../capture-app-screenshots/SKILL.md) first.
+3. On success, no blocking Open questions, and workflow not `scope_only`: **read and run** [explore-directions](../explore-directions/SKILL.md).
+4. `scope_only` or user stop: `next: stop`.
+5. Blocking Open questions: `wait_for_user`.
 
 ## Role
 

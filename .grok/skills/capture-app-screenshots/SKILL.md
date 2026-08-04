@@ -3,9 +3,9 @@ name: capture-app-screenshots
 description: >
   Captures iOS app UI screenshots via GitHub Actions Fastlane UITests, downloads
   the artifact on Windows, and promotes PNGs into screenshots/ with naming rules.
-  Pipeline step for before (start of feature flow) and after (before PR). Use when
-  taking before/after screenshots, UI evidence, screenshot pipeline, continuing
-  from post-change-review into after-shots, or /capture-app-screenshots.
+  Pipeline step after classify-user-request for before-shots, and after
+  post-change-review for after-shots. Use when taking before/after screenshots,
+  UI evidence, continuing a READY full_ui_feature workflow, or /capture-app-screenshots.
 compatibility: Requires gh CLI auth, git remote access, Windows host OK (no local Xcode).
 metadata:
   short-description: "CI screenshots → screenshots/"
@@ -19,20 +19,17 @@ metadata:
 |--|--|
 | **Steps** | **1** (`phase=before`) and **7** (`phase=after`) |
 | **Shared map** | [../_shared/feature-work-pipeline.md](../_shared/feature-work-pipeline.md) |
-| **Previous (before)** | none — common entry for UI work |
+| **Previous (before)** | [classify-user-request](../classify-user-request/SKILL.md) (or READY workflow entry) |
 | **Next (before)** | [lock-task-scope](../lock-task-scope/SKILL.md) → auto-continue |
 | **Previous (after)** | [post-change-review](../post-change-review/SKILL.md) (GATE PASS*) |
 | **Next (after)** | [pr-with-screenshots](../pr-with-screenshots/SKILL.md) → auto-continue |
 
 ### Chain control
 
-After **Done when** succeeds:
-
-1. Emit required output + `## Pipeline` footer.
-2. **Read the next skill's SKILL.md** and execute it in the same turn unless the user said to stop.
-3. If `phase` is ambiguous: UI start of work → `before`; after review/implement → `after`.
-
-If post-change-review has not passed and user asked for after-shots: **stop**, point to [post-change-review](../post-change-review/SKILL.md).
+1. Prefer a `## Request classification` with READY workflow that includes this step. If missing and the user only asked for shots, still run — but note classification skipped.
+2. After **Done when** succeeds: emit output + `## Pipeline` footer; **read and run** the next skill unless user said stop.
+3. If `phase` is ambiguous: start of UI work → `before`; after review → `after`.
+4. After-shots without PASS* review: **stop** → [post-change-review](../post-change-review/SKILL.md).
 
 ## Role
 
