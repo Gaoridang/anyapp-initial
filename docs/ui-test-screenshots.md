@@ -53,7 +53,7 @@ Environment:
 
 | Var | Meaning |
 |-----|---------|
-| `SCAN_DEVICE` | Simulator name (default `iPhone 16`) |
+| `SCAN_DEVICE` | Simulator name (default `iPhone 16 Pro`) |
 | `SCREENSHOT_PHASE` | `before` \| `after` \| `raw` |
 | `TEST_RUNNER_UI_SCREENSHOT_DIR` | Set by Fastfile; PNG output dir for tests |
 

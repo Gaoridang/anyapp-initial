@@ -9,7 +9,7 @@ on:
       device:
         description: "Preferred Simulator device name"
         required: false
-        default: "iPhone 16"
+        default: "iPhone 16 Pro"
         type: string
 
 jobs:
@@ -23,16 +23,37 @@ jobs:
       - name: Select Xcode and destination
         run: |
           set -euo pipefail
-          if [ -d /Applications/Xcode.app ]; then
-            sudo xcode-select -s /Applications/Xcode.app
+
+          # Prefer Xcode 16.x (highest patch), then Xcode.app.
+          XCODE_PATH=""
+          if ls -d /Applications/Xcode_16*.app >/dev/null 2>&1; then
+            XCODE_PATH="$(ls -d /Applications/Xcode_16*.app | sort -V | tail -n 1)"
+          elif [ -d /Applications/Xcode.app ]; then
+            XCODE_PATH="/Applications/Xcode.app"
           fi
+          if [ -n "${XCODE_PATH}" ]; then
+            sudo xcode-select -s "${XCODE_PATH}"
+          fi
+          xcodebuild -version || true
+
           PREFERRED="${{ inputs.device }}"
           DEVICE="$PREFERRED"
           OS_PIN=""
-          if xcrun simctl list devices available | grep -F "$DEVICE (" | grep -q "(18.6)"; then
-            OS_PIN="OS=18.6"
-          elif xcrun simctl list devices available | grep -F "$DEVICE (" | grep -q "(18.5)"; then
-            OS_PIN="OS=18.5"
+          DEVICE_LINES="$(xcrun simctl list devices available | grep -F "$DEVICE (" || true)"
+          for OS in 26.5 26.4 26.3 26.2 26.1 26.0 18.6 18.5 18.4 18.2 18.1 18.0; do
+            if echo "$DEVICE_LINES" | grep -q "(${OS})"; then
+              OS_PIN="OS=${OS}"
+              break
+            fi
+          done
+          if [ -z "$OS_PIN" ]; then
+            if xcrun simctl list devices available | grep -E 'iOS 26\.5' >/dev/null; then
+              OS_PIN="OS=26.5"
+            elif xcrun simctl list devices available | grep -E 'iOS 26\.' >/dev/null; then
+              OS_PIN="OS=26.5"
+            elif xcrun simctl list devices available | grep -E 'iOS 18\.' >/dev/null; then
+              OS_PIN="OS=18.5"
+            fi
           fi
           if [ -n "$OS_PIN" ]; then
             echo "SCAN_DESTINATION=platform=iOS Simulator,name=$DEVICE,$OS_PIN" >> "$GITHUB_ENV"
@@ -40,7 +61,7 @@ jobs:
             echo "SCAN_DESTINATION=platform=iOS Simulator,name=$DEVICE" >> "$GITHUB_ENV"
           fi
           echo "SCAN_DEVICE=$DEVICE" >> "$GITHUB_ENV"
-          echo "Using $SCAN_DEVICE / $SCAN_DESTINATION"
+          echo "Using $DEVICE / ${OS_PIN:-unpinned}"
 
       - uses: ruby/setup-ruby@v1
         with:

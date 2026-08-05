@@ -66,7 +66,7 @@ Missing infra: **stop** — do not invent local Xcode.
 | Input | Required | Values |
 |-------|----------|--------|
 | `phase` | yes | `before` \| `after` \| `raw` |
-| `device` | no | default `iPhone 16` |
+| `device` | no | default `iPhone 16 Pro` |
 | `run_smoke` | no | default `true` for UI work |
 
 ## Procedure
@@ -88,7 +88,7 @@ Capture Progress:
 ```powershell
 git status -sb
 git push -u origin HEAD   # if needed; no force-push
-gh workflow run ui-screenshots.yml -f phase=<PHASE> -f run_smoke=false -f device="iPhone 16"
+gh workflow run ui-screenshots.yml -f phase=<PHASE> -f run_smoke=false -f device="iPhone 16 Pro"
 gh run list --workflow=ui-screenshots.yml --limit 5
 gh run watch <RUN_ID>
 gh run download <RUN_ID> -n app-screenshots -D .tmp-shots

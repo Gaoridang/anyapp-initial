@@ -1,0 +1,82 @@
+# Grok Python server smoke on CI.
+# Windows agents: do not put the key on the machine — use repo secret XAI_API_KEY.
+#
+# Offline (import + health, no paid call):
+#   automatic on push/PR that touch server/
+#
+# Live (Grok + web_search, costs tokens):
+#   gh workflow run server-smoke.yml -f live=true
+#   gh workflow run server-smoke.yml -f live=true -f message="What is xAI?"
+
+name: server-smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      live:
+        description: "Call Grok API (POST /v1/orchestrate + web_search). Needs secrets.XAI_API_KEY."
+        required: false
+        default: true
+        type: boolean
+      message:
+        description: "Prompt for live orchestrate"
+        required: false
+        default: "In one short sentence: what is xAI?"
+        type: string
+  pull_request:
+    paths:
+      - "server/**"
+      - ".github/workflows/server-smoke.yml"
+  push:
+    branches: [main, master]
+    paths:
+      - "server/**"
+      - ".github/workflows/server-smoke.yml"
+
+concurrency:
+  group: server-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Server smoke
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: server/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Offline smoke (no paid API call)
+        env:
+          XAI_API_KEY: ""
+        run: python scripts/ci_smoke.py
+
+      - name: Live smoke (Grok + web_search)
+        if: github.event_name == 'workflow_dispatch' && inputs.live
+        env:
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          XAI_MODEL: grok-4.5
+        run: |
+          set -euo pipefail
+          if [ -z "${XAI_API_KEY}" ]; then
+            echo "::error::Repository secret XAI_API_KEY is missing or empty."
+            echo "Add it under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+          # Never print the key. Length only for debug.
+          echo "XAI_API_KEY length: ${#XAI_API_KEY}"
+          python scripts/ci_smoke.py --live --message "${{ inputs.message }}"

@@ -33,3 +33,14 @@ artifact-staging/
 
 # Keep promoted screenshots/ tracked; ignore accidental OS junk only
 screenshots/.DS_Store
+
+# Python server
+server/.venv/
+server/**/__pycache__/
+server/**/*.py[cod]
+server/.env
+.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.local

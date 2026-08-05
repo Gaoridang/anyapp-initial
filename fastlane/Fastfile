@@ -21,7 +21,7 @@ platform :ios do
     explicit = ENV["SCAN_DESTINATION"].to_s.strip
     return explicit unless explicit.empty?
 
-    device = ENV.fetch("SCAN_DEVICE", "iPhone 16")
+    device = ENV.fetch("SCAN_DEVICE", "iPhone 16 Pro")
     "platform=iOS Simulator,name=#{device}"
   end
 

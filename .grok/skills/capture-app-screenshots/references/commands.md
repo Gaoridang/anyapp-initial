@@ -6,7 +6,7 @@
 gh workflow run ui-screenshots.yml `
   -f phase=before `
   -f run_smoke=false `
-  -f device="iPhone 16"
+  -f device="iPhone 16 Pro"
 ```
 
 ## Watch + download

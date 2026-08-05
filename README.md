@@ -48,3 +48,4 @@ SCREENSHOT_PHASE=before bundle exec fastlane ui_screenshots
 - `anyappUITests/Screenshots` — PNG capture scenarios
 - `fastlane/` — `ui_smoke`, `ui_screenshots`, `ui_verify`
 - `.github/workflows/ui-screenshots.yml` — `workflow_dispatch` runner
+- `server/` — FastAPI Grok orchestrator (API key auth + `web_search`) — see [server/README.md](server/README.md)
